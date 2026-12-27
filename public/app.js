@@ -36,6 +36,7 @@
     vcProgress: $('vc-progress'),
     vcDuration: $('vc-duration'),
     vcMute: $('vc-mute'),
+    vcVolume: $('vc-volume'),
     vcFullscreen: $('vc-fullscreen'),
     playerPlaceholder: $('player-placeholder'),
     tapToPlay: $('tap-to-play'),
@@ -140,6 +141,7 @@
     lastBufferReportAt: 0,
     bufferWarmup: false,
     preWarmupMuted: false,
+    volume: 1,
     bufferWarmupBlocked: false,
     subtitleTracks: [],
     activeSubtitleId: null,
@@ -1868,8 +1870,16 @@
       'aria-valuetext',
       `${formatTime(current)} из ${duration > 0 ? formatTime(duration) : '0:00'}`,
     );
-    els.vcMute.dataset.state = video.muted ? 'muted' : 'sound';
-    els.vcMute.setAttribute('aria-label', video.muted ? 'Включить звук' : 'Выключить звук');
+    const volume = clamp(Number(video.volume) || 0, 0, 1);
+    if (!video.muted && volume > 0) state.volume = volume;
+    const volumePercent = Math.round(volume * 100);
+    const soundOff = video.muted || volume <= 0;
+    els.vcMute.dataset.state = soundOff ? 'muted' : 'sound';
+    els.vcMute.setAttribute('aria-label', soundOff ? 'Включить звук' : 'Выключить звук');
+    els.vcVolume.value = String(volume);
+    els.vcVolume.style.setProperty('--range-progress', `${volumePercent}%`);
+    els.vcVolume.setAttribute('aria-valuetext', `${volumePercent}%`);
+    els.vcVolume.disabled = !state.joined;
     els.vcFullscreen.dataset.state = document.fullscreenElement ? 'fullscreen' : 'normal';
     els.vcFullscreen.setAttribute(
       'aria-label',
@@ -1901,7 +1911,23 @@
 
   function toggleNativeMute() {
     if (els.video.hidden) return;
-    els.video.muted = !els.video.muted;
+    const video = els.video;
+    if (video.muted || video.volume <= 0) {
+      video.muted = false;
+      if (video.volume <= 0) video.volume = state.volume > 0 ? state.volume : 1;
+    } else {
+      state.volume = video.volume;
+      video.muted = true;
+    }
+    syncNativeControls();
+  }
+
+  function setNativeVolume(value) {
+    if (els.video.hidden) return;
+    const volume = clamp(Number(value) || 0, 0, 1);
+    els.video.volume = volume;
+    els.video.muted = volume <= 0;
+    if (volume > 0) state.volume = volume;
     syncNativeControls();
   }
 
@@ -3425,6 +3451,10 @@
 
     els.vcPlay.addEventListener('click', toggleNativePlayback);
     els.vcMute.addEventListener('click', toggleNativeMute);
+    els.vcVolume.addEventListener('input', () => {
+      wakeVideoControls();
+      setNativeVolume(els.vcVolume.value);
+    });
     els.vcFullscreen.addEventListener('click', toggleNativeFullscreen);
     els.video.addEventListener('click', toggleNativePlayback);
     els.videoStage.addEventListener('mousemove', wakeVideoControls, { passive: true });

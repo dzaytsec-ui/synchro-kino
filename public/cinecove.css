@@ -3962,3 +3962,26 @@ body::after {
   outline: 2px solid var(--cv-ink-soft);
   outline-offset: 2px;
 }
+
+/* Native-video volume slider, placed beside the mute button. */
+.video-controls__range.video-controls__volume {
+  flex: 0 0 88px;
+  width: 88px;
+  min-width: 64px;
+}
+
+@media (max-width: 680px) {
+  .video-controls__range.video-controls__volume {
+    flex-basis: 64px;
+    width: 64px;
+    min-width: 48px;
+  }
+}
+
+@media (max-width: 440px) {
+  .video-controls__range.video-controls__volume {
+    flex-basis: 52px;
+    width: 52px;
+    min-width: 40px;
+  }
+}
