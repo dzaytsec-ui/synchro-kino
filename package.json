@@ -1,0 +1,17 @@
+{
+  "name": "synchro-kino",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Бесплатный совместный просмотр фильмов: пауза, перемотка и скорость синхронизируются у всех участников.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
