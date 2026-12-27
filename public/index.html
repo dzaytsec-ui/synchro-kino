@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#040507">
+    <meta name="color-scheme" content="dark">
+    <meta
+      name="description"
+      content="Cinecove — совместный просмотр фильмов с синхронизированной паузой, перемоткой и живым чатом."
+    >
+    <title>Cinecove — смотреть кино вместе</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/assets/cinecove-chrome.webp" as="image" type="image/webp">
+    <link rel="stylesheet" href="/styles.css?v=13">
+    <link rel="stylesheet" href="/cinecove.css?v=49">
+<script src="/app.js?v=18" defer></script>
+    <style id="cue-style"></style>
+  </head>
+  <body>
+
+    <!-- cv-refraction-filters:start -->
+<svg class="cv-filter-defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="cv-lens-topbar" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAAYCAYAAACMYkUlAAAAvklEQVR42u3dMQ6DMBREwU3EwXNdTJCCaBIonMaXsP7MEbbxkyzwo/dXv5KcSfYka5KWZEtyJPkGAJhJH+f3Mc7zNs73fZz3d5Ill6EAoJolpxEAoF4AvI0AAPUCoBkBAOoFwGoEAHAFAAAUCICPEQCgXgD8jAAA1TxNAAACAAAQAACAAAAABAAAIAAAgMzyGWA3AgD4DwAA4E+AAIC3AAAArwECAHMGQDMCALgCAAAKBMBpBACoFwC3EQCgmj+6PSPT9SFmpgAAAABJRU5ErkJggg==" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="displacement-map"></feImage>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-r"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-g"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="source-b"></feColorMatrix>
+      <feDisplacementMap in="source-r" in2="displacement-map" scale="92" xChannelSelector="R" yChannelSelector="G" result="displaced-r"></feDisplacementMap>
+      <feDisplacementMap in="source-g" in2="displacement-map" scale="68" xChannelSelector="R" yChannelSelector="G" result="displaced-g"></feDisplacementMap>
+      <feDisplacementMap in="source-b" in2="displacement-map" scale="44" xChannelSelector="R" yChannelSelector="G" result="displaced-b"></feDisplacementMap>
+      <feBlend in="displaced-r" in2="displaced-g" mode="screen" result="dispersion-rg"></feBlend>
+      <feBlend in="dispersion-rg" in2="displaced-b" mode="screen" result="chromatic-front"></feBlend>
+    </filter>
+    <filter id="cv-lens-player" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAACQCAYAAADnY7WRAAABnklEQVR42u3YsQ2DUBBEwbVF4S7USKCfk0D+nVADgXemhJXuBfea8zPPJCPJN8me5AjwT+Z91/t95yPJlWTJaRxotWQYAXoDsBoBegOwGQF6A+DjB7XeJgABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAIAHLZlGgN4AHEaA3gBsRoDeAKxGgN4ADCNAbwAuI0CrH7tpGLcq8JF5AAAAAElFTkSuQmCC" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="displacement-map"></feImage>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-r"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-g"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="source-b"></feColorMatrix>
+      <feDisplacementMap in="source-r" in2="displacement-map" scale="92" xChannelSelector="R" yChannelSelector="G" result="displaced-r"></feDisplacementMap>
+      <feDisplacementMap in="source-g" in2="displacement-map" scale="68" xChannelSelector="R" yChannelSelector="G" result="displaced-g"></feDisplacementMap>
+      <feDisplacementMap in="source-b" in2="displacement-map" scale="44" xChannelSelector="R" yChannelSelector="G" result="displaced-b"></feDisplacementMap>
+      <feBlend in="displaced-r" in2="displaced-g" mode="screen" result="dispersion-rg"></feBlend>
+      <feBlend in="dispersion-rg" in2="displaced-b" mode="screen" result="chromatic-front"></feBlend>
+    </filter>
+    <filter id="cv-lens-short" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAAkCAYAAABmOOTyAAAAq0lEQVR42u3dsQ2DUBBEwTWicBdKgkkQgRODHZ4TaiDgZkpY6b/w36PqWZ8kS5IpyZzkHeBO6nzX8/nOlyR7kjFf40BXYzYjQN8AvIwAAgA0DMBqBOgbgMMI0NVgAhAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAIFd9C15GAHcBAJeBALcBAQEA7h2AzQjQNwA/I0BXf/XFGeMXSwuyAAAAAElFTkSuQmCC" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="displacement-map"></feImage>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-r"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-g"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="source-b"></feColorMatrix>
+      <feDisplacementMap in="source-r" in2="displacement-map" scale="92" xChannelSelector="R" yChannelSelector="G" result="displaced-r"></feDisplacementMap>
+      <feDisplacementMap in="source-g" in2="displacement-map" scale="68" xChannelSelector="R" yChannelSelector="G" result="displaced-g"></feDisplacementMap>
+      <feDisplacementMap in="source-b" in2="displacement-map" scale="44" xChannelSelector="R" yChannelSelector="G" result="displaced-b"></feDisplacementMap>
+      <feBlend in="displaced-r" in2="displaced-g" mode="screen" result="dispersion-rg"></feBlend>
+      <feBlend in="dispersion-rg" in2="displaced-b" mode="screen" result="chromatic-front"></feBlend>
+    </filter>
+    <filter id="cv-lens-sidebar" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAEACAYAAAB7+X6nAAACCElEQVR42u3SsQ6CQBBF0afZD/dbISYbEmgoBJu1obKzNHNuM/2bcxvjMc4kW5Ke5HndNckR/Xvj+uP69d8tyTtJy8tIlWtZjFAbwGyE2gAmI9QG0I1QG8BuhMrdTQCAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAABgAgAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACAAATACAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAAJAAAgAASAABIAAEAACQAAIAAEgAASAABAAAkAACAABIAAEgAAQAPqxlmGE2gB2I9QG0I1QG8BkhNoAZiPUBrAYoTaAwwiV+wDmah+bcweBTQAAAABJRU5ErkJggg==" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="displacement-map"></feImage>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-r"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-g"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="source-b"></feColorMatrix>
+      <feDisplacementMap in="source-r" in2="displacement-map" scale="92" xChannelSelector="R" yChannelSelector="G" result="displaced-r"></feDisplacementMap>
+      <feDisplacementMap in="source-g" in2="displacement-map" scale="68" xChannelSelector="R" yChannelSelector="G" result="displaced-g"></feDisplacementMap>
+      <feDisplacementMap in="source-b" in2="displacement-map" scale="44" xChannelSelector="R" yChannelSelector="G" result="displaced-b"></feDisplacementMap>
+      <feBlend in="displaced-r" in2="displaced-g" mode="screen" result="dispersion-rg"></feBlend>
+      <feBlend in="dispersion-rg" in2="displaced-b" mode="screen" result="chromatic-front"></feBlend>
+    </filter>
+    <filter id="cv-lens-card" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAACwElEQVR42u3awQqCQBiF0Vv44D3yiCDOQqfNBNEThP85EC1qdWE+RH2M8Rpnkp5kT7IlWeenze9t/nYkuQL8ozHP5/FzltvXmf6c5T7/u+Q0HFS1pBsB6gZgNwLUDcBmBKgbgNUIIABAwQA0I4ArAMBNQMBjQKBEAA4jQN0AeLkfynqaAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAQAEABAAAABAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEABAAQAEAAAAEAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQAEABAAQAAAAQABAAQAEABAAAABAAQAEABAAIAbWDKMAHUDcBkB6gbgMALUDcBuBKgbgM0IUDcAqxGgbgCaEcAVACAAgJuAgMeAwL0D0I0AXgUGynkDpjg1s/xAfI0AAAAASUVORK5CYII=" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="displacement-map"></feImage>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-r"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="source-g"></feColorMatrix>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="source-b"></feColorMatrix>
+      <feDisplacementMap in="source-r" in2="displacement-map" scale="92" xChannelSelector="R" yChannelSelector="G" result="displaced-r"></feDisplacementMap>
+      <feDisplacementMap in="source-g" in2="displacement-map" scale="68" xChannelSelector="R" yChannelSelector="G" result="displaced-g"></feDisplacementMap>
+      <feDisplacementMap in="source-b" in2="displacement-map" scale="44" xChannelSelector="R" yChannelSelector="G" result="displaced-b"></feDisplacementMap>
+      <feBlend in="displaced-r" in2="displaced-g" mode="screen" result="dispersion-rg"></feBlend>
+      <feBlend in="dispersion-rg" in2="displaced-b" mode="screen" result="chromatic-front"></feBlend>
+    </filter>
+  </defs>
+</svg>
+    <!-- cv-refraction-filters:end -->
+    <div class="cinecove-scene" aria-hidden="true">
+      <div class="cinecove-scene__chrome"></div>
+      <div class="cinecove-scene__reflection cinecove-scene__reflection--a"></div>
+      <div class="cinecove-scene__reflection cinecove-scene__reflection--b"></div>
+      <div class="cinecove-scene__grain"></div>
+    </div>
+
+    <!-- ─────────────────────────── Лендинг ─────────────────────────── -->
+    <div id="landing" class="landing">
+      <header class="landing__header">
+        <a class="brand" href="/" aria-label="Cinecove — на главную">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18">
+              <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"></path>
+            </svg>
+          </span>
+          <span class="brand__text">Cinecove</span>
+        </a>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="hero__copy">
+            <p class="eyebrow">Совместный просмотр</p>
+            <h1>
+              Одно кино.<br>
+              Два экрана.<br>
+              <span class="accent">Одна пауза.</span>
+            </h1>
+            <p class="hero__lead">
+              Создайте комнату и отправьте другу ссылку. Включите фильм — и смотрите его
+              вдвоём: пауза, перемотка и скорость срабатывают у всех одновременно.
+            </p>
+          </div>
+
+          <form id="join-form" class="join-card" novalidate onsubmit="return false">
+            <div class="join-card__head">
+              <span class="eyebrow">Ваша комната</span>
+              <h2>Начнём просмотр</h2>
+            </div>
+
+            <label class="field" for="name-input">
+              <span class="field__label">Как вас зовут</span>
+              <input
+                id="name-input"
+                name="name"
+                type="text"
+                maxlength="24"
+                placeholder="Например, Саша"
+                autocomplete="nickname"
+                required
+              >
+            </label>
+
+            <label class="field" for="code-input">
+              <span class="field__label">Код комнаты <em>— если пришли по ссылке</em></span>
+              <input
+                id="code-input"
+                name="code"
+                type="text"
+                maxlength="8"
+                placeholder="Оставьте пустым для новой комнаты"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+              >
+            </label>
+
+            <button id="submit-btn" class="btn btn--primary btn--wide" type="submit" disabled>
+              Загрузка…
+            </button>
+
+            <p id="join-error" class="form-error" role="alert" hidden></p>
+            <noscript>
+              <p class="form-error">Для работы сайта нужен JavaScript.</p>
+            </noscript>
+            <p class="join-card__note">Бесплатно, без регистрации и без оплаты.</p>
+          </form>
+        </section>
+
+      </main>
+
+      <footer class="landing__footer">
+        <p>
+          Вставьте ссылку на VK Видео или загрузите свой видеофайл. Используйте только видео,
+          которые вам разрешено смотреть и встраивать.
+        </p>
+      </footer>
+    </div>
+
+    <!-- ─────────────────────────── Комната ─────────────────────────── -->
+    <div id="room" class="room" hidden>
+      <header class="topbar">
+        <button id="home-link" class="brand brand--button" type="button" aria-label="Выйти в главное меню">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18">
+              <path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"></path>
+            </svg>
+          </span>
+          <span class="brand__text">Cinecove</span>
+        </button>
+
+        <div class="topbar__room">
+          <button
+            id="copy-code-btn"
+            class="code-pill"
+            type="button"
+            title="Скопировать ссылку-приглашение"
+          >
+            <span class="code-pill__label">Комната</span>
+            <strong id="room-code">······</strong>
+            <svg class="code-pill__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <rect x="8" y="8" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"></rect>
+              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8"></path>
+            </svg>
+          </button>
+
+          <div class="presence">
+            <div id="avatars" class="avatars" aria-hidden="true"></div>
+            <span id="presence-label" class="presence__label"></span>
+          </div>
+        </div>
+
+        <div class="topbar__actions">
+          <span id="connection-badge" class="status-badge">Соединение…</span>
+          <button id="leave-btn" class="btn btn--ghost btn--small" type="button">Выйти</button>
+        </div>
+      </header>
+
+      <main class="room__grid">
+        <section class="player-pane" aria-label="Плеер">
+          <div class="video-stage">
+            <video id="video" playsinline preload="metadata" hidden></video>
+
+            <div id="video-controls" class="video-controls" hidden>
+              <div class="video-controls__bar" role="group" aria-label="Управление плеером">
+                <button id="vc-play" class="glass-control glass-control--play" type="button" aria-label="Воспроизвести" data-state="paused">
+                  <svg class="icon-play" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M8.2 5.6 18.4 12 8.2 18.4V5.6Z" fill="currentColor"></path>
+                  </svg>
+                  <svg class="icon-pause" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M8 5.8v12.4M16 5.8v12.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path>
+                  </svg>
+                </button>
+                <span id="vc-current" class="video-controls__time">0:00</span>
+                <input id="vc-progress" class="video-controls__range" type="range" min="0" max="0" step="0.1" value="0" aria-label="Перемотка" disabled>
+                <span id="vc-duration" class="video-controls__time">0:00</span>
+                <button id="vc-mute" class="glass-control" type="button" aria-label="Выключить звук" data-state="sound">
+                  <svg class="icon-sound" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M4.5 9.6v4.8h3.2l4 3.3V6.3l-4 3.3H4.5ZM15 9a4.2 4.2 0 0 1 0 6M17.7 6.3a8 8 0 0 1 0 11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                  <svg class="icon-muted" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M4.5 9.6v4.8h3.2l4 3.3V6.3l-4 3.3H4.5ZM16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                </button>
+                <button id="vc-fullscreen" class="glass-control" type="button" aria-label="Полный экран" data-state="normal">
+                  <svg class="icon-expand" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                  <svg class="icon-collapse" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="player-placeholder" class="player-placeholder">
+              <svg class="player-placeholder__icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+                <circle cx="32" cy="32" r="30" fill="none" stroke="currentColor" stroke-width="2"></circle>
+                <path d="M27 21.5v21l17-10.5-17-10.5Z" fill="currentColor"></path>
+              </svg>
+              <p class="player-placeholder__title">Здесь будет кино</p>
+              <p class="player-placeholder__text">
+                Вставьте ссылку на VK Видео или загрузите свой видеофайл.
+              </p>
+            </div>
+
+            <button id="tap-to-play" class="tap-to-play" type="button" hidden>
+              <span class="tap-to-play__label">▶&nbsp; Продолжить просмотр</span>
+            </button>
+
+            <div id="buffering-overlay" class="buffering" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="buffering-text">Загрузка…</span>
+            </div>
+
+            <div id="preload-overlay" class="preload-overlay" hidden>
+              <div class="preload-card">
+                <p class="eyebrow">Подготовка</p>
+                <h3>Ждём загрузку видео</h3>
+                <p id="preload-status" class="preload-card__status"></p>
+                <ul id="preload-users" class="preload-users"></ul>
+                <button id="preload-start-btn" class="btn btn--primary btn--wide" type="button" disabled>
+                  Старт для всех
+                </button>
+                <p class="hint">
+                  Старт откроется, когда у каждого участника будет хотя бы 15 секунд
+                  видео в буфере (или всё видео, если оно короче).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="now-playing">
+            <div class="now-playing__info">
+              <p class="eyebrow">Сейчас смотрим</p>
+              <h2 id="video-title">Ничего не выбрано</h2>
+              <p class="now-playing__state">
+                <span id="sync-dot" class="sync-dot"></span>
+                <span id="play-state">Вставьте ссылку на VK Видео или загрузите файл</span>
+              </p>
+            </div>
+
+            <div class="player-tools">
+              <button
+                id="tracks-btn"
+                class="btn btn--ghost btn--small tracks-btn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="tracks-panel"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <path
+                    d="M4 7h9M18 7h2M4 12h2M10 12h10M4 17h7M15 17h5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                  ></path>
+                  <circle cx="15.5" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7"></circle>
+                  <circle cx="8.5" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7"></circle>
+                  <circle cx="13.5" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"></circle>
+                </svg>
+                Озвучка и субтитры
+              </button>
+              <label class="speed" for="speed-select">
+                <span>Скорость</span>
+                <select id="speed-select" disabled>
+                  <option value="0.5">0,5×</option>
+                  <option value="0.75">0,75×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="1.25">1,25×</option>
+                  <option value="1.5">1,5×</option>
+                  <option value="2">2×</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <section id="viewers-panel" class="viewers-panel" aria-labelledby="viewers-title">
+            <div class="viewers-panel__head">
+              <div>
+                <p class="eyebrow">В комнате</p>
+                <h2 id="viewers-title" class="viewers-panel__title">Зрители</h2>
+              </div>
+              <span id="viewers-count" class="viewers-panel__count" aria-live="polite"></span>
+            </div>
+            <div id="viewer-list" class="viewer-list" role="list" aria-label="Зрители и их состояние"></div>
+          </section>
+
+          <section id="tracks-panel" class="tracks-panel" aria-label="Озвучка и субтитры" hidden>
+            <div class="tracks-panel__head">
+              <div>
+                <p class="eyebrow">Плеер</p>
+                <h3>Озвучка и субтитры</h3>
+              </div>
+              <button id="tracks-close-btn" class="icon-btn" type="button" aria-label="Закрыть настройки">
+                ✕
+              </button>
+            </div>
+
+            <div class="tracks-panel__grid">
+              <div class="tracks-section">
+                <h4>Озвучка / версия</h4>
+                <div
+                  id="version-options"
+                  class="option-list"
+                  role="radiogroup"
+                  aria-label="Выбор озвучки"
+                ></div>
+                <details class="tracks-details">
+                  <summary>Добавить другую озвучку</summary>
+                  <form id="version-form" class="tracks-form">
+                    <label class="sr-only" for="version-label">Название озвучки</label>
+                    <input
+                      id="version-label"
+                      type="text"
+                      maxlength="60"
+                      placeholder="Название, например «Русский дубляж»"
+                    >
+                    <label class="sr-only" for="version-url">Ссылка на видеофайл</label>
+                    <input
+                      id="version-url"
+                      type="url"
+                      placeholder="https://example.com/dub.mp4"
+                      required
+                    >
+                    <button class="btn btn--primary btn--small" type="submit">Добавить</button>
+                  </form>
+                  <p class="hint">
+                    Нужна прямая ссылка на видеофайл с нужной озвучкой. Список увидят все, а выбрать
+                    версию каждый сможет свою. Ссылка должна открываться у всех участников.
+                  </p>
+                </details>
+              </div>
+
+              <div class="tracks-section">
+                <h4>Субтитры</h4>
+                <div
+                  id="subtitle-options"
+                  class="option-list"
+                  role="radiogroup"
+                  aria-label="Выбор субтитров"
+                ></div>
+                <label id="subtitle-upload-label" class="btn btn--ghost btn--small upload-btn">
+                  Загрузить свои субтитры (.srt / .vtt)
+                  <input
+                    id="subtitle-upload"
+                    class="sr-only"
+                    type="file"
+                    accept=".srt,.vtt,text/vtt,application/x-subrip"
+                  >
+                </label>
+                <p class="hint">
+                  Субтитры выбираются у каждого участника свои. Загруженные файлы остаются в вашем
+                  браузере.
+                </p>
+              </div>
+
+              <div class="tracks-section">
+                <h4>Вид субтитров</h4>
+                <div class="cue-settings">
+                  <label class="cue-setting" for="subtitle-size">
+                    <span>Размер</span>
+                    <input id="subtitle-size" type="range" min="16" max="48" step="1">
+                    <output id="subtitle-size-value" for="subtitle-size">24</output>
+                  </label>
+                  <label class="cue-setting" for="subtitle-color">
+                    <span>Цвет текста</span>
+                    <input id="subtitle-color" type="color">
+                  </label>
+                  <label class="cue-setting" for="subtitle-bg">
+                    <span>Фон плашки</span>
+                    <input id="subtitle-bg" type="range" min="0" max="100" step="5">
+                    <output id="subtitle-bg-value" for="subtitle-bg">55%</output>
+                  </label>
+                  <label class="cue-setting" for="subtitle-outline">
+                    <span>Обводка</span>
+                    <input id="subtitle-outline" type="checkbox">
+                  </label>
+                  <label class="cue-setting" for="subtitle-font">
+                    <span>Шрифт</span>
+                    <select id="subtitle-font">
+                      <option value="sans">Без засечек</option>
+                      <option value="serif">С засечками</option>
+                      <option value="mono">Моноширинный</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="hint">Настройки сохраняются в вашем браузере. Размер — в пикселях.</p>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <aside class="side-pane" aria-label="Видео и чат">
+          <div class="tabs" role="tablist" aria-label="Панель комнаты" data-active="library">
+            <button
+              class="tab is-active"
+              id="tab-btn-library"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-library"
+              data-tab="library"
+            >
+              Видео
+            </button>
+            <button
+              class="tab"
+              id="tab-btn-chat"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-chat"
+              data-tab="chat"
+            >
+              Чат
+              <span id="chat-unread" class="unread" hidden></span>
+            </button>
+          </div>
+
+          <section
+            id="tab-library"
+            class="tab-panel tab-panel--library"
+            role="tabpanel"
+            aria-labelledby="tab-btn-library"
+          >
+            <form id="vk-form" class="vk-form">
+              <label class="sr-only" for="vk-url">Ссылка на видео VK</label>
+              <input
+                id="vk-url"
+                type="text"
+                inputmode="url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="https://vk.com/video-…"
+                required
+              >
+              <button class="btn btn--primary btn--small" type="submit">Включить у всех</button>
+            </form>
+            <p class="hint">
+              Вставьте ссылку на видео VK (vk.com/video… или vkvideo.ru/video…). Плеер VK
+              загрузится у всех участников, а пауза, перемотка и время синхронизируются.
+            </p>
+
+            <div class="upload-box">
+              <h3 class="upload-box__title">Своё видео с компьютера</h3>
+              <label class="field" for="upload-title">
+                <span class="field__label">Название <em>— необязательно</em></span>
+                <input
+                  id="upload-title"
+                  type="text"
+                  maxlength="100"
+                  placeholder="Например, «Поездка на море»"
+                  autocomplete="off"
+                >
+              </label>
+              <label class="btn btn--primary btn--small upload-file-btn">
+                Выбрать видеофайл
+                <input
+                  id="upload-file"
+                  class="sr-only"
+                  type="file"
+                  accept=".mp4,.m4v,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-m4v,video/x-matroska"
+                >
+              </label>
+              <div id="upload-progress" class="upload-progress" hidden>
+                <div class="upload-progress__bar">
+                  <span id="upload-progress-fill"></span>
+                </div>
+                <button
+                  id="upload-cancel"
+                  class="upload-progress__cancel"
+                  type="button"
+                  aria-label="Отменить загрузку"
+                  title="Отменить загрузку"
+                  hidden
+                >×</button>
+                <span id="upload-progress-text" class="upload-progress__text"></span>
+              </div>
+              <p class="hint">
+                MP4 (H.264), WebM, MOV или MKV. Файл загрузится на сервер, друг сможет
+                смотреть его без скачивания. MKV поддерживается современными Chrome и Edge;
+                H.265 внутри MKV может не открыться. Ограничение: <span id="upload-limit">без ограничения</span>.
+                Загружайте только свои видео или контент, на который у вас есть права.
+              </p>
+            </div>
+
+            <details class="direct-url">
+              <summary>Своя ссылка на видеофайл</summary>
+              <form id="url-form">
+                <label class="sr-only" for="url-input">Ссылка на видеофайл</label>
+                <input
+                  id="url-input"
+                  type="url"
+                  placeholder="https://example.com/movie.mp4"
+                  required
+                >
+                <button class="btn btn--ghost btn--small" type="submit">Включить у всех</button>
+              </form>
+              <p class="hint">
+                Нужна прямая ссылка на MP4, WebM или MKV, которая открывается у обоих. Используйте
+                только легально доступное вам видео.
+              </p>
+            </details>
+          </section>
+
+          <section
+            id="tab-chat"
+            class="tab-panel tab-panel--chat"
+            role="tabpanel"
+            aria-labelledby="tab-btn-chat"
+            hidden
+          >
+            <div id="chat-log" class="chat-log" aria-live="polite"></div>
+            <form id="chat-form" class="chat-form">
+              <label class="sr-only" for="chat-input">Сообщение</label>
+              <input
+                id="chat-input"
+                type="text"
+                maxlength="500"
+                placeholder="Написать сообщение…"
+                autocomplete="off"
+              >
+              <button class="btn btn--primary btn--small" type="submit" aria-label="Отправить">→</button>
+            </form>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>
