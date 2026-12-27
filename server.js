@@ -1182,6 +1182,8 @@ function createRoom(code) {
     emptyTimer: null,
     buffers: new Map(),
     viewerStates: new Map(),
+    hostKey: crypto.randomBytes(24).toString('base64url'),
+    kickedClients: new Set(),
   };
   rooms.set(code, room);
   return room;
@@ -1192,6 +1194,7 @@ function roomUsers(room) {
     id: user.id,
     name: user.name,
     color: user.color,
+    isAdmin: Boolean(user.isAdmin),
   }));
 }
 
@@ -1339,8 +1342,10 @@ function handleJoin(ws, msg) {
 
   const name = sanitizePlain(msg.name, 24) || 'Гость';
   const requestedCode = normalizeRoomCode(msg.room);
+  const clientId = sanitizePlain(msg.clientId, 80) || '';
 
   let room;
+  let createdRoom = false;
   if (requestedCode) {
     if (!/^[A-Z0-9]{4,8}$/.test(requestedCode)) {
       sendError(ws, 'ROOM_NOT_FOUND', 'Такой комнаты нет. Проверьте код приглашения.');
@@ -1353,6 +1358,12 @@ function handleJoin(ws, msg) {
     }
   } else {
     room = createRoom(makeRoomCode());
+    createdRoom = true;
+  }
+
+  if (requestedCode && clientId && room.kickedClients.has(clientId)) {
+    sendError(ws, 'KICKED', 'Вас исключили из этой комнаты.');
+    return;
   }
 
   if (room.users.size >= MAX_USERS_PER_ROOM) {
@@ -1360,12 +1371,18 @@ function handleJoin(ws, msg) {
     return;
   }
 
+  const suppliedHostKey = typeof msg.hostKey === 'string' ? msg.hostKey : '';
+  const validHostKey = Boolean(
+    !createdRoom && suppliedHostKey && room.hostKey && suppliedHostKey === room.hostKey,
+  );
   const user = {
     id: crypto.randomUUID(),
     name,
     color: pickColor(room),
+    isAdmin: createdRoom || validHostKey,
   };
   ws.ctx = { room, user };
+  ws.clientId = clientId;
   ws.uploadToken = crypto.randomBytes(24).toString('base64url');
   uploadTokens.set(ws.uploadToken, ws);
   room.users.set(ws, user);
@@ -1388,6 +1405,7 @@ function handleJoin(ws, msg) {
       viewerStates: viewerStates(room),
     },
     uploadToken: ws.uploadToken,
+    hostKey: user.isAdmin ? room.hostKey : null,
     uploadLimitMb: MAX_UPLOAD_MB,
     preload: preloadSnapshot(room),
     serverNow: now,
@@ -1610,6 +1628,60 @@ function handleChat(ws, msg) {
   broadcast(room, { type: 'chat', message, serverNow: now });
 }
 
+function handleKick(ws, msg) {
+  if (!ws.ctx) return;
+  const { room, user } = ws.ctx;
+  if (!user.isAdmin) {
+    sendError(ws, 'NOT_ADMIN', 'Исключать участников может только администратор комнаты.');
+    return;
+  }
+
+  const targetId = sanitizePlain(msg.userId, 80);
+  const target = targetId
+    ? Array.from(room.users.entries()).find(([, candidate]) => candidate.id === targetId)
+    : null;
+  if (!target) {
+    sendError(ws, 'USER_NOT_FOUND', 'Участник уже вышел из комнаты.');
+    return;
+  }
+
+  const [targetWs, targetUser] = target;
+  if (targetWs === ws) {
+    sendError(ws, 'CANNOT_KICK_SELF', 'Себя исключить нельзя.');
+    return;
+  }
+
+  if (targetWs.clientId) room.kickedClients.add(targetWs.clientId);
+  if (targetWs.uploadToken) {
+    uploadTokens.delete(targetWs.uploadToken);
+    targetWs.uploadToken = null;
+  }
+  room.users.delete(targetWs);
+  room.buffers.delete(targetWs);
+  room.viewerStates.delete(targetWs);
+  targetWs.ctx = null;
+
+  send(targetWs, {
+    type: 'kicked',
+    message: 'Администратор исключил вас из комнаты.',
+  });
+  try {
+    targetWs.close(4001, 'kicked');
+  } catch {
+    /* noop */
+  }
+
+  const now = Date.now();
+  broadcast(room, { type: 'users', users: roomUsers(room), serverNow: now });
+  broadcastViewerStates(room);
+  broadcast(room, {
+    type: 'system',
+    text: `Администратор исключил участника: ${targetUser.name}`,
+    ts: now,
+  });
+  if (room.state.awaitingStart) broadcastPreload(room);
+}
+
 function leaveRoom(ws) {
   if (!ws.ctx) return;
   const { room, user } = ws.ctx;
@@ -1704,6 +1776,9 @@ wss.on('connection', (ws) => {
           break;
         case 'chat':
           handleChat(ws, msg);
+          break;
+        case 'kick':
+          handleKick(ws, msg);
           break;
         case 'buffer':
           handleBuffer(ws, msg);

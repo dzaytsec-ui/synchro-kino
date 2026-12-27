@@ -6,6 +6,8 @@
   const ROOM_CODE_RE = /^[A-Z0-9]{4,8}$/;
   const MAX_MESSAGES = 200;
   const PRELOAD_SECONDS = 15;
+  const HOST_KEY_PREFIX = 'synchro-kino:host-key:';
+  const CLIENT_ID_KEY = 'synchro-kino:client-id';
 
   const $ = (id) => document.getElementById(id);
 
@@ -101,6 +103,7 @@
     joined: false,
     roomCode: null,
     you: null,
+    clientId: readOrCreateClientId(),
     roomState: null,
     users: [],
     viewerStates: new Map(),
@@ -388,6 +391,39 @@
     }
   }
 
+  function readOrCreateClientId() {
+    try {
+      const saved = sessionStorage.getItem(CLIENT_ID_KEY);
+      if (saved && saved.length <= 80) return saved;
+      const created =
+        typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      sessionStorage.setItem(CLIENT_ID_KEY, created);
+      return created;
+    } catch {
+      return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+  }
+
+  function loadHostKey(code) {
+    if (!code) return '';
+    try {
+      return localStorage.getItem(HOST_KEY_PREFIX + code) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function saveHostKey(code, key) {
+    if (!code || typeof key !== 'string' || !key) return;
+    try {
+      localStorage.setItem(HOST_KEY_PREFIX + code, key);
+    } catch {
+      /* noop */
+    }
+  }
+
   function applySubtitleStyle() {
     const style = state.subtitleStyle;
     const fonts = {
@@ -591,11 +627,14 @@
 
     ws.addEventListener('open', () => {
       if (state.ws !== ws || !state.pendingJoin) return;
+      const roomCode = state.pendingJoin.code || '';
       ws.send(
         JSON.stringify({
           type: 'join',
           name: state.pendingJoin.name,
-          room: state.pendingJoin.code || '',
+          room: roomCode,
+          clientId: state.clientId,
+          hostKey: loadHostKey(roomCode),
         }),
       );
     });
@@ -715,6 +754,16 @@
       case 'error':
         onServerError(message);
         break;
+      case 'kicked':
+        if (state.phase === 'room' || state.phase === 'reconnecting') {
+          leaveToLanding({
+            errorText:
+              typeof message.message === 'string' && message.message
+                ? message.message
+                : 'Администратор исключил вас из комнаты.',
+          });
+        }
+        break;
       case 'pong':
       default:
         break;
@@ -745,8 +794,12 @@
       state.pendingControls.clear();
     }
 
-    // Ошибка входа или переподключения (комната не найдена / переполнена).
-    if (message.code === 'ROOM_NOT_FOUND' || message.code === 'ROOM_FULL') {
+    // Ошибка входа или переподключения (комната не найдена / переполнена / вход запрещён).
+    if (
+      message.code === 'ROOM_NOT_FOUND' ||
+      message.code === 'ROOM_FULL' ||
+      message.code === 'KICKED'
+    ) {
       if (state.phase === 'room' || state.phase === 'reconnecting') {
         leaveToLanding({ errorText: text, keepCode: true });
         return;
@@ -876,6 +929,7 @@
     state.lastBufferReportAt = 0;
     state.bufferWarmupBlocked = false;
     state.roomCode = String(room.code || '');
+    saveHostKey(state.roomCode, message.hostKey);
     state.pendingJoin = {
       name: (message.you && message.you.name) || (state.pendingJoin && state.pendingJoin.name) || 'Гость',
       code: state.roomCode,
@@ -3075,7 +3129,12 @@
     person.append(makeElement('span', 'viewer-name'), makeElement('span', 'viewer-state'));
     const time = makeElement('time', 'viewer-time', '--:--:--');
     time.setAttribute('aria-hidden', 'true');
-    row.append(avatar, person, time);
+    const kick = makeElement('button', 'viewer-kick', '✕');
+    kick.type = 'button';
+    kick.hidden = true;
+    kick.title = 'Исключить участника';
+    kick.setAttribute('aria-label', 'Исключить участника');
+    row.append(avatar, person, time, kick);
     return row;
   }
 
@@ -3113,14 +3172,18 @@
       row.className = `viewer-row viewer-row--${meta.state}`;
       row.setAttribute(
         'aria-label',
-        `${user.name}${isYou ? ', вы' : ''}, ${status && status.active ? timecode : 'нет данных'}, ${meta.label}`,
+        `${user.name}${isYou ? ', вы' : ''}${user.isAdmin ? ', администратор' : ''}, ${status && status.active ? timecode : 'нет данных'}, ${meta.label}`,
       );
 
-      const nameKey = `${user.name}|${isYou ? 'you' : 'guest'}`;
+      const nameKey = `${user.name}|${isYou ? 'you' : 'guest'}|${user.isAdmin ? 'admin' : ''}`;
       const name = row.querySelector('.viewer-name');
       if (row.dataset.nameKey !== nameKey) {
         name.textContent = user.name;
-        if (isYou) name.appendChild(makeElement('em', 'viewer-you', 'вы'));
+        if (isYou) {
+          name.appendChild(makeElement('em', 'viewer-you', user.isAdmin ? 'вы · админ' : 'вы'));
+        } else if (user.isAdmin) {
+          name.appendChild(makeElement('em', 'viewer-you', 'админ'));
+        }
         row.dataset.nameKey = nameKey;
       }
       const avatar = row.querySelector('.viewer-avatar');
@@ -3143,6 +3206,15 @@
         time.setAttribute('datetime', `PT${Math.max(0, Math.round(status.position))}S`);
       } else {
         time.removeAttribute('datetime');
+      }
+      const kick = row.querySelector('.viewer-kick');
+      if (kick) {
+        const canKick = Boolean(state.you && state.you.isAdmin && !isYou);
+        kick.hidden = !canKick;
+        if (canKick) {
+          kick.title = `Исключить ${user.name} из комнаты`;
+          kick.setAttribute('aria-label', `Исключить ${user.name} из комнаты`);
+        }
       }
       els.viewersList.appendChild(row);
     }
@@ -3573,6 +3645,17 @@
       abortUpload();
       hideUploadProgress();
       toast('Загрузка отменена.');
+    });
+
+    els.viewersList.addEventListener('click', (event) => {
+      const button = event.target.closest('.viewer-kick');
+      if (!button || !state.you || !state.you.isAdmin) return;
+      const row = button.closest('.viewer-row');
+      const userId = row && row.dataset.userId;
+      if (!userId || (state.you && state.you.id === userId)) return;
+      if (!sendRaw({ type: 'kick', userId })) {
+        toast('Нет связи с сервером — попробуйте ещё раз.', 'error');
+      }
     });
 
     els.preloadStartBtn.addEventListener('click', () => {

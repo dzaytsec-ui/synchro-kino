@@ -3936,3 +3936,29 @@ body::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* Compact admin-only control on a participant row. */
+.viewer-kick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--cv-muted);
+  font-size: 0.82rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.viewer-kick:hover:not(:disabled) {
+  color: var(--cv-ink);
+}
+
+.viewer-kick:focus-visible {
+  outline: 2px solid var(--cv-ink-soft);
+  outline-offset: 2px;
+}
