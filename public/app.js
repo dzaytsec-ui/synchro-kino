@@ -3436,6 +3436,10 @@
   // -------------------------------------------------------------------------
 
   function bindEvents() {
+    $('choose-video').addEventListener('click', () => {
+      switchTab('library');
+      els.vkUrl.focus();
+    });
     els.joinForm.addEventListener('submit', onSubmitJoin);
     els.nameInput.addEventListener('input', hideJoinError);
     els.codeInput.addEventListener('input', () => {
@@ -3903,41 +3907,93 @@
   }
 
   function initGlassSheen() {
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const selector = '.join-card, .topbar, .now-playing, .viewers-panel, .side-pane';
-    let last = null;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const surfaces = '.join-card, .topbar, .now-playing, .viewers-panel, .side-pane, .player-placeholder, .viewer-row, .tracks-panel, .upload-box';
+    const controls = 'button, .upload-file-btn, summary';
+    let surface = null;
+    let control = null;
     let point = null;
     let frame = 0;
-    const paint = () => {
-      frame = 0;
-      if (!last || !last.isConnected || !point) return;
-      const rect = last.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const x = clamp(((point.x - rect.left) / rect.width) * 100, 0, 100);
-      const y = clamp(((point.y - rect.top) / rect.height) * 100, 0, 100);
-      last.style.setProperty('--sheen-x', `${x.toFixed(1)}%`);
-      last.style.setProperty('--sheen-y', `${y.toFixed(1)}%`);
-      last.classList.add('is-sheen');
-    };
-    document.addEventListener(
-      'pointermove',
-      (event) => {
-        if (event.pointerType === 'touch') return;
-        const target = event.target instanceof Element ? event.target.closest(selector) : null;
-        if (target !== last) {
-          if (last) last.classList.remove('is-sheen');
-          last = target;
-        }
-        if (!target) return;
-        point = { x: event.clientX, y: event.clientY };
-        if (!frame) frame = requestAnimationFrame(paint);
-      },
-      { passive: true },
-    );
-    document.addEventListener('pointerleave', () => {
-      if (last) last.classList.remove('is-sheen');
-      last = null;
+
+    document.addEventListener('click', event => {
+      if (reducedMotion.matches || !(event.target instanceof Element)) return;
+      const button = event.target.closest(controls);
+      if (!button || button.disabled || event.target.matches('input') || button.matches('.tap-to-play, summary')) return;
+      const rect = button.getBoundingClientRect();
+      const x = event.detail ? event.clientX - rect.left : rect.width / 2;
+      const y = event.detail ? event.clientY - rect.top : rect.height / 2;
+      const origin = x + 'px ' + y + 'px';
+      button.animate([
+        { clipPath: 'circle(0 at ' + origin + ')', opacity: 1 },
+        { clipPath: 'circle(145% at ' + origin + ')', opacity: 0 }
+      ], { pseudoElement: '::before', duration: 540, easing: 'ease-out' });
+      button.animate([
+        { scale: '0.96' }, { scale: '1.035', offset: 0.45 }, { scale: '1' }
+      ], { duration: 320, easing: 'ease-out' });
     });
+
+    function hoverPosition(element) {
+      if (!element || !element.isConnected || !point) return null;
+      const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      return {
+        x: clamp((point.x - rect.left) / rect.width, 0, 1),
+        y: clamp((point.y - rect.top) / rect.height, 0, 1),
+      };
+    }
+
+    function paint() {
+      frame = 0;
+      const sheen = control?.matches('.btn--primary, #choose-video') ? null : hoverPosition(surface);
+      const tilt = hoverPosition(control);
+      if (sheen) {
+        surface.style.setProperty('--sheen-x', `${(sheen.x * 100).toFixed(1)}%`);
+        surface.style.setProperty('--sheen-y', `${(sheen.y * 100).toFixed(1)}%`);
+        surface.classList.add('is-sheen');
+      }
+      if (tilt) {
+        control.style.setProperty('--control-x', `${(tilt.x * 100).toFixed(1)}%`);
+        control.style.setProperty('--control-y', `${(tilt.y * 100).toFixed(1)}%`);
+        control.style.setProperty('--control-tilt-x', `${((0.5 - tilt.y) * 21).toFixed(1)}deg`);
+        control.style.setProperty('--control-tilt-y', `${((tilt.x - 0.5) * 21).toFixed(1)}deg`);
+      }
+    }
+
+    function resetControl() {
+      if (!control) return;
+      for (const property of ['--control-x', '--control-y', '--control-tilt-x', '--control-tilt-y']) {
+        control.style.removeProperty(property);
+      }
+    }
+
+    function resetSurface() {
+      if (!surface) return;
+      surface.classList.remove('is-sheen');
+      surface.style.removeProperty('--sheen-x');
+      surface.style.removeProperty('--sheen-y');
+    }
+
+    function clearSheen() {
+      resetSurface();
+      resetControl();
+      surface = null;
+      control = null;
+    }
+
+    document.addEventListener('pointermove', (event) => {
+      if (reducedMotion.matches || event.pointerType === 'touch' || !(event.target instanceof Element)) return;
+      const nextSurface = event.target.closest(surfaces);
+      const nextControl = event.target.closest(controls);
+      if (nextSurface !== surface) resetSurface();
+      if (nextControl !== control) resetControl();
+      surface = nextSurface;
+      control = nextControl;
+      point = { x: event.clientX, y: event.clientY };
+      if (!frame && (surface || control)) frame = requestAnimationFrame(paint);
+    }, { passive: true });
+
+    document.addEventListener('pointerleave', clearSheen);
+    reducedMotion.addEventListener('change', clearSheen);
   }
 
   function init() {
