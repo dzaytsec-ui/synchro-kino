@@ -13,13 +13,14 @@ const picker = [
   '$d=New-Object Windows.Forms.OpenFileDialog',
   '$d.Title="Cinecove - Share video with room"',
   '$d.Filter="Video|*.mkv;*.mp4;*.mov;*.m4v;*.webm"',
-  '$w=New-Object Windows.Forms.Form','$w.TopMost=$true',
+  '$w=New-Object Windows.Forms.Form','$w.TopMost=$true','$w.Text="Cinecove"','$w.Show()',
   'if($d.ShowDialog($w) -eq "OK"){[Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.FileName)))}'
 ].join(';');
 function dispose(token){
   const job=jobs.get(token);
   if(!job)return;
   jobs.delete(token);
+  if(job.child&&!job.done)job.child.kill();
   fs.rm(job.dir,{recursive:true,force:true,maxRetries:4},()=>{});
 }
 // Keep byte offsets stable when exposing just one sound track to Chromium.
@@ -72,6 +73,9 @@ async function prepare(input,progress,signal){
   const dir=fs.mkdtempSync(root+'/job-');
   const files=[dir+'/video.mp4',...selected.map((_,i)=>dir+'/'+i+'.vtt')];
   try{
+    if(['hevc','h264'].includes(video.codec_name)&&Number(format.duration)>0){
+      return await require('./live').start({input,dir,bin,source,video,audio,text,bitmap,format,sub,label,jobs,signal});
+    }
     const args=['-y','-nostdin','-v','error','-progress','pipe:1',...source,'-map','0:'+video.index,'-c:v','copy'];
     if(video.codec_name==='hevc')args.push('-tag:v','hvc1');
     for(const t of audio)args.push('-map','0:'+t.index);
@@ -129,6 +133,7 @@ const server=http.createServer(async(req,res)=>{
     }
   }
   if(job && url.pathname==='/block'){
+    if(job.live)return require('./live').block(job,url,res);
     const [part,pos,n,a]=['part','pos','n','a'].map(k=>Number(url.searchParams.get(k)));
     if([part,pos,n,a].every(x=>Number.isSafeInteger(x)&&x>=0)&&job.files[part]&&n>0&&n<=524288){
       let f;

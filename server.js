@@ -1559,6 +1559,9 @@ async function handleControl(ws, msg) {
         provider:'native', videoUrl:'peer:' + crypto.randomUUID(),
         videoTitle:sanitizePlain(msg.videoTitle,200) || 'Трансляция',
         peer:{host:user.id,size:msg.size,mime:msg.mime,resume:false,
+          live:msg.live && Number.isFinite(msg.live.duration) && msg.live.duration>0 &&
+            ['hvc1.2.4.L153.B0','hvc1.1.6.L153.B0','avc1.640028'].includes(msg.live.codec)
+            ? {duration:msg.live.duration,codec:msg.live.codec}:null,
           audio:Array.isArray(msg.audio)?msg.audio.slice(0,128).map(x=>sanitizePlain(String(x),80)):[],
           subs:Array.isArray(msg.subs)?msg.subs.slice(0,128).map(x=>({
             bitmap:x?.bitmap===true,label:sanitizePlain(String(x?.label),80),size:Number.isSafeInteger(x?.size)&&x.size>0?x.size:0

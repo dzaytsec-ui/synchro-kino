@@ -1215,7 +1215,9 @@
         video.removeAttribute('src');
         video.load();
         video.preload = 'auto';
-        peers.source().then(src => {
+        peers.source(video,()=>reportBuffer(),()=>({
+          id:state.activeSubtitleId,element:state.subtitleTracks.find(t=>t.id===state.activeSubtitleId)?.element
+        })).then(src => {
           if (state.loadedUrl === desiredUrl) video.src = src;
         }).catch(()=>{
           if (state.loadedUrl !== desiredUrl) return;
@@ -2102,7 +2104,7 @@
     const goal = roomState.peer?.small ? 5 : PRELOAD_SECONDS;
     const target = hasDuration ? Math.min(goal, Math.max(0.1,video.duration-startPosition)) : goal;
     const local = roomState.peer && roomState.peer.host === state.you?.id && state.activeVersionId === 'primary';
-    const ahead = local && video.readyState >= 2 ? target : bufferedAhead(video, startPosition);
+    const ahead = local && !roomState.peer.live && video.readyState >= 2 ? target : bufferedAhead(video, startPosition);
     return {
       startPosition,
       target,
@@ -2310,7 +2312,7 @@
       if (state.bufferWarmup) finishPreloadWarmup();
       return;
     }
-    if (state.preloadPending) return;
+    if (state.preloadPending || roomState.peer?.live) return;
     if (state.bufferWarmup && roomState.peer && els.video.currentTime > stats.startPosition + 2) {
       setVideoTime(stats.startPosition);
     }
@@ -2447,7 +2449,7 @@
     element.kind = 'subtitles';
     element.label = subtitle.label || 'Субтитры';
     element.srclang = normalizeSrclang(subtitle.language);
-    element.src = subtitle.url;
+    if(subtitle.url)element.src = subtitle.url;
     element.addEventListener('error', () => {
       if (state.activeSubtitleId === subtitle.id) {
         toast(`Не удалось загрузить субтитры «${subtitle.label || 'Субтитры'}»`, 'error');
@@ -3727,15 +3729,19 @@
         }
         if(!file){status.textContent='Выбор отменён';return;}
         const suffix='?token='+file.token;
-        file.release=()=>fetch(base+'release'+suffix,post).catch(()=>{});
-        file.read=async(part,pos,n,a)=>{
-          const response=await fetch(base+'block'+suffix+'&part='+part+'&pos='+pos+'&n='+n+'&a='+a);
+        file.release=()=>{
+          window.removeEventListener('pagehide',file.release);
+          fetch(base+'release'+suffix,{...post,keepalive:true}).catch(()=>{});
+        };
+        window.addEventListener('pagehide',file.release,{once:true});
+        file.read=async(part,pos,n,a,num=0,ms=0,meta=0)=>{
+          const response=await fetch(base+'block'+suffix+'&part='+part+'&pos='+pos+'&n='+n+'&a='+a+'&num='+num+'&ms='+ms+'&meta='+meta);
           if(!response.ok)throw Error();
           return response.arrayBuffer();
         };
         file.name=file.name.replace(/\.[^.]+$/,'')+'.mp4';
         if(room!==state.roomCode||!shareLocalFile(file)){file.release();status.textContent='Повторите выбор файла в комнате';return;}
-        status.textContent='Озвучек: '+file.audio.length+' · Субтитров: '+file.subs.length+
+        status.textContent=(file.live?'Обработка на лету · ':'')+'Озвучек: '+file.audio.length+' · Субтитров: '+file.subs.length+
           (file.skipped.length?' · Не поддерживаются: '+file.skipped.join(', '):'');
       }catch{status.textContent='Запустите Cinecove с ярлыка на ПК и разрешите доступ к локальной сети.';}
       finally{button.disabled=false;window.removeEventListener('pagehide',cancel);}

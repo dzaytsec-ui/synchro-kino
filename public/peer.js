@@ -37,6 +37,7 @@ function createFileStream(send, notify, reload) {
   function reset() {
     for (const id of links.keys()) close(id);
     clearTimeout(active?.retry);
+    active?.player?.stop();
     if (active?.file?.read) active.file.release();
     else if (active?.file) URL.revokeObjectURL(active.src);
     active = null;
@@ -49,7 +50,7 @@ function createFileStream(send, notify, reload) {
     const mime = {mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska'}[file.name.split('.').pop().toLowerCase()];
     if (!file.size || typeof mime !== 'string') return notify('Выберите непустой видеофайл.');
     pending = file;
-    return {size:file.size,mime,audio:file.audio,subs:file.subs};
+    return {size:file.size,mime,live:file.live,audio:file.audio,subs:file.subs};
   }
   function sync(room,me) {
     if (active?.key === room?.videoUrl) return;
@@ -62,17 +63,19 @@ function createFileStream(send, notify, reload) {
     active = {...room.peer,key:room.videoUrl,file,bytes:0,speed:0,sampleAt:performance.now(),
       audioIndex:0,base:"/peer-media/"+crypto.randomUUID(),src:file && !file.read ? URL.createObjectURL(file) : '/peer-media/'+crypto.randomUUID()};
   }
-  async function source() {
+  async function source(video,progress,subtitle) {
     const session = active;
     if (!session) throw Error();
     if (!session.file || session.file.read) {
       if (!worker || !window.RTCPeerConnection) throw Error();
+      if(!session.live){
       await worker.register('/peer-worker.js');
       await worker.ready;
       if (!worker.controller) await new Promise((resolve,reject)=>{
         const timeout=setTimeout(reject,8000);
         worker.addEventListener('controllerchange',()=>{clearTimeout(timeout);resolve();},{once:true});
       });
+      }
       if (session !== active) throw Error();
       if (!session.file && !links.has(session.host)) {
         const link = connect(session.host);
@@ -80,6 +83,12 @@ function createFileStream(send, notify, reload) {
         await link.pc.setLocalDescription(await link.pc.createOffer());
         link.describe();
       }
+    }
+    if(session!==active)throw Error();
+    if(session.live){
+      session.player?.stop();
+      session.player=createSegmentPlayer(video,session,query=>request(session,query),progress,subtitle,notify);
+      return session.player.url;
     }
     return session.src;
   }
@@ -175,19 +184,21 @@ function createFileStream(send, notify, reload) {
       for (const req of link.requests.values()) channel.send(req.json);
     };
     const file=link.session.file;
-    let queued=0, chain=Promise.resolve();
+    let queued=0;
     channel.onmessage=({data})=>{
       if (file) {
         if (typeof data!=='string' || data.length>150 || ++queued>32) return lost(link);
-        chain=chain.then(async()=>{
-          const {id,offset,length,part=0,a=0}=JSON.parse(data);
+        // Request IDs allow independent reads. Reserve send capacity for audio and control packets.
+        (async()=>{
+          const {id,offset,length,part=0,a=0,num=0,ms=0,meta=0}=JSON.parse(data);
+          if(!Number.isSafeInteger(num)||num< -1||!Number.isSafeInteger(ms)||ms<0||![0,1].includes(meta))throw Error();
           if(!Number.isSafeInteger(part)||part<0||part>(file.subs?.length||0)||
-             !Number.isSafeInteger(a)||a<0||a>=Math.max(1,file.audio?.length||0))throw Error();
+             !Number.isSafeInteger(a)||a<0||a>=Math.max(1,(file.audio?.length||0)+(file.live?1:0)))throw Error();
           if (![id,offset,length].every(Number.isSafeInteger) || offset<0 || length<1 ||
-              length>524288 || offset+length>(part?file.subs[part-1].size:file.size)) throw Error();
-          const block=new Uint8Array(await (file.read?file.read(part,offset,length,a):file.slice(offset,offset+length).arrayBuffer()));
+              length>524288 || !file.live && offset+length>(part?file.subs[part-1].size:file.size)) throw Error();
+          const block=new Uint8Array(await (file.read?file.read(part,offset,length,a,num,ms,meta):file.slice(offset,offset+length).arrayBuffer()));
           for(let pos=0;pos<block.length;pos+=16380) {
-            while (channel.bufferedAmount>1048576 && links.get(link.id)===link) {
+            while (channel.bufferedAmount>(file.live&&(part||a||meta)?1572864:1048576) && links.get(link.id)===link) {
               await new Promise(resolve=>{
                 const timer = setTimeout(wake,250);
                 function wake() {
@@ -210,7 +221,7 @@ function createFileStream(send, notify, reload) {
             link.session.bytes += chunk.length;
           }
           queued--;
-        }).catch(()=>lost(link));
+        })().catch(()=>lost(link));
       } else {
         if (!(data instanceof ArrayBuffer) || data.byteLength<5) return lost(link);
         const req=link.requests.get(new DataView(data).getUint32(0));
@@ -225,6 +236,25 @@ function createFileStream(send, notify, reload) {
         if(req.pos===req.bytes.length) req.finish(req.bytes.buffer);
       }
     };
+  }
+  async function request(session,query){
+    if(session!==active)throw Error('Closed');
+    const {part,a,num,ms,meta,offset,length}=query;
+    if(session.file)return session.file.read(part,offset,length,a,num,ms,meta);
+    const link=links.get(session.host);
+    if(!link||link.requests.size>=32)throw Error('No link');
+    return new Promise((resolve,reject)=>{
+      const id=++serial,json=JSON.stringify({...query,id});
+      const timer=setTimeout(()=>finish(null),40000);
+      function finish(buffer){
+        clearTimeout(timer);
+        link.requests.delete(id);
+        if(buffer)resolve(buffer);else reject(Error('Disconnected'));
+      }
+      if(!link.requests.size)link.lastData=performance.now();
+      link.requests.set(id,{json,pos:0,bytes:new Uint8Array(length),finish});
+      if(link.channel.readyState==='open')link.channel.send(json);
+    });
   }
   worker?.addEventListener('message',({data,ports})=>{
     if (data?.type!=='read-peer' || !ports[0]) return;
@@ -256,11 +286,12 @@ function createFileStream(send, notify, reload) {
   });
   return {prepare,sync,source,
     hasSource:()=>Boolean(active),
-    subtitle:i=>active?active.base+'/'+i:null,
+    subtitle:i=>active?.live?null:active?active.base+'/'+i:null,
     audioIndex:()=>active?.audioIndex||0,
     selectAudio(i){
       if(!active?.audio?.[i] || i===active.audioIndex)return;
       active.audioIndex=i;
+      if(active.live&&active.player){active.player.switchAudio();return;}
       active.src='/peer-media/'+crypto.randomUUID();
       reload();
     },receive,metrics,retry,reset:()=>{reset();pending=null;},
