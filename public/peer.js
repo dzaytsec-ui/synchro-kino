@@ -20,13 +20,17 @@ function createFileStream(send, notify, reload) {
     else if (active.failed) status = 'failed';
     else if (link?.pc.connectionState === 'disconnected') status = 'disconnected';
     else if (link?.channel?.readyState === 'open') status = 'connected';
-    return {status, speed:active.speed};
+    const pending = Boolean(link?.requests.size);
+    const idle = link?.lastData == null ? 0 : now-link.lastData;
+    if (status === 'connected' && pending && idle >= 5000) status = 'stalled';
+    return {status, speed:active.speed, idle:!pending && idle >= 5000};
   }
   function close(id) {
     const link = links.get(id);
     if (!link) return;
     links.delete(id);
     clearTimeout(link.timer);
+    clearInterval(link.watch);
     link.pc.close();
     for (const request of link.requests.values()) request.finish(null);
   }
@@ -159,7 +163,13 @@ function createFileStream(send, notify, reload) {
     channel.onclose=()=>lost(link);
     channel.onerror=()=>lost(link);
     channel.onopen=()=>{
-      link.session.retried = false;
+      link.lastData = performance.now();
+      if (!link.session.file) {
+        // Only a pending request can time out. Browsers can sit idle with a full buffer.
+        link.watch = setInterval(()=>{
+          if (link.requests.size && performance.now()-link.lastData >= 15000) lost(link);
+        },1000);
+      }
       clearTimeout(link.timer);
       for (const req of link.requests.values()) channel.send(req.json);
     };
@@ -174,13 +184,20 @@ function createFileStream(send, notify, reload) {
               length>524288 || offset+length>file.size) throw Error();
           const block=new Uint8Array(await file.slice(offset,offset+length).arrayBuffer());
           for(let pos=0;pos<block.length;pos+=16380) {
-            if (channel.bufferedAmount>1048576) await new Promise((resolve,reject)=>{
-              channel.onbufferedamountlow=()=>{
-                channel.removeEventListener('close',reject);
-                resolve();
-              };
-              channel.addEventListener('close',reject,{once:true});
-            });
+            while (channel.bufferedAmount>1048576 && links.get(link.id)===link) {
+              await new Promise(resolve=>{
+                const timer = setTimeout(wake,250);
+                function wake() {
+                  clearTimeout(timer);
+                  channel.removeEventListener('bufferedamountlow',wake);
+                  channel.removeEventListener('close',wake);
+                  resolve();
+                }
+                channel.addEventListener('bufferedamountlow',wake);
+                channel.addEventListener('close',wake);
+                if (channel.bufferedAmount<=262144) wake();
+              });
+            }
             if (links.get(link.id)!==link) return;
             const chunk=block.subarray(pos,pos+16380);
             const packet=new Uint8Array(chunk.length+4);
@@ -197,6 +214,8 @@ function createFileStream(send, notify, reload) {
         if (!req) return;
         const chunk=new Uint8Array(data,4);
         if (req.pos+chunk.length>req.bytes.length) return lost(link);
+        link.lastData = performance.now();
+        link.session.retried = false;
         link.session.bytes += chunk.length;
         req.bytes.set(chunk,req.pos);
         req.pos+=chunk.length;
@@ -221,6 +240,7 @@ function createFileStream(send, notify, reload) {
       port.postMessage(buffer,buffer?[buffer]:[]);
       port.close();
     }
+    if (!link.requests.size) link.lastData = performance.now();
     link.requests.set(id,{json,pos:0,bytes:new Uint8Array(length),finish});
     if(link.channel.readyState==='open') link.channel.send(json);
   });

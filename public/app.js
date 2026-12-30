@@ -1157,6 +1157,16 @@
 
   function applyServerState(action) {
     peers.sync(state.roomState, state.you?.id);
+    const peer = state.roomState?.peer;
+    const mode = $('buffer-mode');
+    mode.hidden = !peer || peer.host !== state.you?.id || !state.roomState.awaitingStart;
+    mode.textContent = peer?.small ? 'Обычный буфер · 15 с' : 'Малый буфер · 5 с';
+    $('buffer-help').textContent = peer?.small
+      ? 'Малый буфер. Пауза ниже 2 с, продолжение при 5 с. На медленной сети паузы могут участиться.'
+      : 'Пауза ниже 10 с, продолжение при 15 с. Если загрузка застыла, ведущий может выбрать малый буфер.';
+    els.preloadOverlay.querySelector('.hint').textContent = peer?.small
+      ? 'Малый буфер. Для старта нужно по 5 секунд у каждого зрителя.'
+      : 'Для старта нужно по 15 секунд у каждого зрителя или весь остаток видео.';
     $('peer-stop').hidden = !state.roomState?.peer || state.roomState.peer.host !== state.you?.id;
     const roomState = state.roomState;
     const video = els.video;
@@ -2083,7 +2093,8 @@
     const video = els.video;
     const hasDuration = Number.isFinite(video.duration) && video.duration > 0;
     const startPosition = clampToDuration(expectedPosition(roomState), video.duration);
-    const target = hasDuration ? Math.min(PRELOAD_SECONDS, Math.max(0.1,video.duration-startPosition)) : PRELOAD_SECONDS;
+    const goal = roomState.peer?.small ? 5 : PRELOAD_SECONDS;
+    const target = hasDuration ? Math.min(goal, Math.max(0.1,video.duration-startPosition)) : goal;
     const local = roomState.peer && roomState.peer.host === state.you?.id && state.activeVersionId === 'primary';
     const ahead = local && video.readyState >= 2 ? target : bufferedAhead(video, startPosition);
     return {
@@ -2168,6 +2179,9 @@
       diagnostics.ready = stats.ready;
       diagnostics.mediaError = Boolean(state.peerSourceError ||
         (video.error && ['connected','hosting'].includes(diagnostics.status)));
+      if (diagnostics.status === 'connected' && diagnostics.idle && !stats.ready && room.awaitingStart && !video.error) {
+        diagnostics.status = 'idle';
+      }
       if (state.activeVersionId !== 'primary') diagnostics.status = 'alternate';
     }
     const roundedPosition = Math.round(local.position * 10) / 10;
@@ -2364,6 +2378,12 @@
       els.preloadUsers.appendChild(item);
     }
 
+    const stalled = users.find(u=>!u.ready && ['stalled','idle'].includes(state.viewerStates.get(u.id)?.diagnostics?.status));
+    if (roomState.peer && stalled) {
+      els.preloadStatus.textContent = state.viewerStates.get(stalled.id).diagnostics.status === 'idle'
+        ? stalled.name + ': браузер не запрашивает видео. ' + (roomState.peer.small ? 'Повторите подключение в разделе «Зрители».' : 'Ведущий может выбрать «Малый буфер» в разделе «Видео».')
+        : stalled.name + ': ждём данные. При остановке передачи повторим подключение.';
+    }
     const blocked = roomState.peer && users.filter(u=>state.viewerStates.get(u.id)?.diagnostics?.status === 'failed');
     if (blocked?.length) {
       els.preloadStatus.textContent = 'Нет связи: '+blocked.map(u=>u.name).join(', ')+'. Повторите подключение в разделе «Зрители».';
@@ -3073,14 +3093,15 @@
     const host = user.id === peer.host;
     let mode = stale ? 'stale' : data?.status || (host ? 'hosting' : 'connecting');
     if (!stale && data?.mediaError && !['failed','disconnected'].includes(mode)) mode = 'error';
-    retry.hidden = host || !['failed','disconnected'].includes(mode) ||
+    retry.hidden = host || !['failed','disconnected','idle','stalled'].includes(mode) ||
       ![user.id,peer.host].includes(state.you?.id);
     const labels = {
+      idle:'Плеер не запрашивает данные', stalled:'Нет ответа от ведущего',
       hosting:'Ведущий', connected:'Напрямую', connecting:'Соединяемся…',
       failed:'Нет прямой связи', disconnected:'Связь прервалась',
       stale:'Данные устарели', error:'Ошибка видео', alternate:'Другой источник'
     };
-    const measuring = data && ['hosting','connected'].includes(mode);
+    const measuring = data && ['hosting','connected','stalled','idle'].includes(mode);
     const link = panel.querySelector('.peer-link');
     const rate = panel.querySelector('.peer-rate');
     const buffer = panel.querySelector('.peer-buffer');
@@ -3092,9 +3113,9 @@
     const ahead = measuring && !host ? data.ahead : null;
     buffer.hidden = host || !measuring;
     buffer.textContent = !buffer.hidden ? 'Буфер '+(ahead == null ? '—' : ahead.toLocaleString('ru-RU')+' с') : '';
-    const low = ahead != null && ahead < 10 && !data.ready;
-    panel.dataset.tone = !measuring ? (mode === 'connecting' ? 'wait' : 'warn') : low ? 'warn' : 'ok';
-    panel.style.setProperty('--reserve',ahead == null ? '0%' : Math.min(100,ahead/15*100)+'%');
+    const low = ahead != null && ahead < (peer.small ? 2 : 10) && !data.ready;
+    panel.dataset.tone = !measuring ? (mode === 'connecting' ? 'wait' : 'warn') : low || mode === 'stalled' || mode === 'idle' ? 'warn' : 'ok';
+    panel.style.setProperty('--reserve',ahead == null ? '0%' : Math.min(100,ahead/(peer.small ? 5 : 15)*100)+'%');
     panel.classList.toggle('has-buffer',ahead != null);
     row.setAttribute('aria-label',row.getAttribute('aria-label')+', '+[link,rate,buffer].map(n=>n.textContent).filter(Boolean).join(', '));
   }
@@ -3601,6 +3622,12 @@
       els.urlInput.value = '';
     });
 
+    $('buffer-mode').addEventListener('click',()=>{
+      const room = state.roomState;
+      if (room?.peer?.host === state.you?.id && room.awaitingStart) {
+        sendControl({action:'bufferMode',videoUrl:room.videoUrl,small:!room.peer.small});
+      }
+    });
     $('peer-stop').addEventListener('click', () => {
       if (state.roomState?.peer?.host === state.you?.id) {
         sendControl({action:'stopPeer',videoUrl:state.roomState.videoUrl});

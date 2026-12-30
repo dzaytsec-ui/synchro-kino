@@ -14,8 +14,8 @@
     <link rel="stylesheet" href="/styles.css?v=14">
     <link rel="stylesheet" href="/liquid-glass.css?v=24">
     <script src="/waves.js?v=4" defer></script>
-    <script src="/peer.js?v=4" defer></script>
-    <script src="/app.js?v=30" defer></script>
+    <script src="/peer.js?v=5" defer></script>
+    <script src="/app.js?v=31" defer></script>
     <style id="cue-style"></style>
   </head>
   <body>
@@ -466,9 +466,10 @@
                   accept=".mp4,.m4v,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-m4v,video/x-matroska"
                 >
               </label>
+              <button id="buffer-mode" class="btn btn--ghost btn--small" type="button" hidden>Малый буфер · 5 с</button>
               <button id="peer-stop" class="btn btn--ghost btn--small" type="button" hidden>Завершить трансляцию</button>
               <p class="hint">Файл передаётся напрямую всем участникам комнаты. Любой участник сможет получить файл. Делитесь только с теми, кому доверяете. Не закрывайте вкладку. Лучше всего работает MP4 (H.264 + AAC) в Chrome и Edge.</p>
-              <p class="hint">Если у кого-то останется меньше 10 секунд видео, поставим фильм на паузу. Продолжим, когда у всех будет 15 секунд.</p>
+              <p id="buffer-help" class="hint">Если у кого-то останется меньше 10 секунд видео, поставим фильм на паузу. Продолжим, когда у всех будет 15 секунд.</p>
             </div>
           </section>
 

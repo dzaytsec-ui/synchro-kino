@@ -1304,12 +1304,13 @@ function broadcast(room, payload, exceptWs = null) {
 
 function preloadSnapshot(room) {
   const awaitingStart = Boolean(room.state.awaitingStart);
+  const goal = room.state.peer?.small ? 5 : PRELOAD_SECONDS;
   const users = Array.from(room.users.entries(), ([ws, user]) => {
     const buffer = room.buffers.get(ws);
     const target =
       buffer && Number.isFinite(buffer.target) && buffer.target > 0
-        ? Math.min(PRELOAD_SECONDS, buffer.target)
-        : PRELOAD_SECONDS;
+        ? Math.min(goal, buffer.target)
+        : goal;
     return {
       id: user.id,
       name: user.name,
@@ -1323,7 +1324,7 @@ function preloadSnapshot(room) {
   return {
     type: 'preload',
     awaitingStart,
-    threshold: PRELOAD_SECONDS,
+    threshold: goal,
     allReady: awaitingStart && users.length > 0 && users.every((user) => user.ready),
     users,
     videoUrl: room.state.videoUrl,
@@ -1363,7 +1364,7 @@ function handleBuffer(ws, msg) {
   if (s.peer) {
     const b = room.buffers.get(ws);
     b.ready = b.ready && b.ahead >= b.target - 0.1;
-    if (s.playing && !b.ready && b.ahead < Math.min(10,b.target)) return holdPeers(room);
+    if (s.playing && !b.ready && b.ahead < Math.min(s.peer.small ? 2 : 10,b.target)) return holdPeers(room);
     if (!s.awaitingStart) return;
     if (s.peer.resume && isPreloadReady(room)) return resumePeers(room);
   }
@@ -1384,7 +1385,7 @@ function handleViewerState(ws, msg) {
   if (room.state.peer && msg.videoUrl === room.state.videoUrl && msg.diagnostics) {
     const data = msg.diagnostics;
     const hosting = room.state.peer.host === ws.ctx.user.id;
-    const valid = ['connected','connecting','failed','disconnected','unsupported','error','alternate'];
+    const valid = ['connected','idle','stalled','connecting','failed','disconnected','unsupported','error','alternate'];
     diagnostics = {
       status: hosting ? 'hosting' : valid.includes(data.status) ? data.status : 'connecting',
       speed: clampNumber(data.speed,0,100000,0),
@@ -1535,6 +1536,13 @@ async function handleControl(ws, msg) {
       ? msg.controlId.slice(0, 64)
       : undefined;
 
+  if (action === 'bufferMode') {
+    if (state.peer?.host !== user.id || state.videoUrl !== msg.videoUrl || !state.awaitingStart) return;
+    state.peer.small = msg.small === true;
+    room.buffers.clear();
+    peerUpdate(room,'bufferMode');
+    return;
+  }
   if (action === 'stopPeer') {
     if (state.peer?.host === user.id && state.videoUrl === msg.videoUrl) peerLeft(room,user.id,true);
     return;
