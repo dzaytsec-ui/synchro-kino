@@ -736,3 +736,54 @@ test('создатель комнаты становится админом и �
     if (aliceAgain) aliceAgain.close();
   }
 });
+
+test('peer: доступ внутри комнаты, пауза ниже 10 с, продолжение при 15 с и выход ведущего', async () => {
+  const host = new Client(), guest = new Client(), outsider = new Client();
+  const join = async (client,room='') => {
+    if (client.ws.readyState !== WebSocket.OPEN) await client.open();
+    client.send({type:'join', name:'Зритель',room});
+    return client.waitFor(m=>m.type==='welcome');
+  };
+  try {
+    const h = await join(host);
+    const g = await join(guest,h.room.code);
+    await join(outsider);
+    host.send({type:'control',action:'load',provider:'peer',size:80*1024**3,mime:'video/mp4',videoTitle:'Тест'});
+    const next = async action => (await guest.waitFor(m=>m.type==='state' && m.action===action)).state;
+    const load = await next('load');
+    assert.equal(load.peer.host,h.you.id);
+    assert.equal(load.peer.size,80*1024**3);
+    const videoUrl = load.videoUrl;
+    const signal = {type:'signal',videoUrl,to:h.you.id,signal:{candidate:'test'}};
+    outsider.send(signal);
+    guest.send(signal);
+    assert.equal((await host.waitFor(m=>m.type==='signal')).from,g.you.id);
+    const report = (client,state,ahead) => client.send({type:'buffer',videoUrl,revision:state.revision,ahead,target:15,ready:ahead>=15});
+    report(host,load,15);
+    report(guest,load,15);
+    await guest.waitFor(m=>m.type==='preload' && m.allReady);
+    host.send({type:'control',action:'play',position:0});
+    const play = await next('play');
+    report(guest,play,10);
+    await new Promise(resolve=>setTimeout(resolve,200));
+    report(guest,play,9.9);
+    const held = await next('pause');
+    assert.ok(held.awaitingStart && held.peer.resume && !held.playing);
+    report(host,held,15);
+    report(guest,held,14);
+    await guest.waitFor(m=>m.type==='preload' && m.users.some(u=>u.ahead===14));
+    await new Promise(resolve=>setTimeout(resolve,200));
+    report(guest,held,15);
+    const resumed = await next('play');
+    assert.ok(resumed.playing && !resumed.awaitingStart);
+    assert.equal(resumed.position,held.position);
+    host.send({type:'control',action:'pause',position:5});
+    const manual = await next('pause');
+    assert.equal(manual.peer.resume,false);
+    report(host,manual,15);
+    report(guest,manual,15);
+    host.close();
+    assert.equal((await next('load')).videoUrl,'');
+    assert.ok(!guest.queue.some(m=>m.type==='state' && m.action==='play'));
+  } finally { host.close(); guest.close(); outsider.close(); }
+});

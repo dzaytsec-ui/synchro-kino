@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  const peers = createFileStream(sendRaw, message => toast(message, 'error'));
   const NAME_KEY = 'synchro-kino:name';
   const SUBTITLE_STYLE_KEY = 'synchro-kino:subtitle-style';
   const ROOM_CODE_RE = /^[A-Z0-9]{4,8}$/;
@@ -81,11 +82,6 @@
     urlInput: $('url-input'),
     uploadTitle: $('upload-title'),
     uploadFile: $('upload-file'),
-    uploadProgress: $('upload-progress'),
-    uploadProgressFill: $('upload-progress-fill'),
-    uploadProgressText: $('upload-progress-text'),
-    uploadCancel: $('upload-cancel'),
-    uploadLimit: $('upload-limit'),
 
     chatLog: $('chat-log'),
     chatForm: $('chat-form'),
@@ -126,10 +122,6 @@
     primaryVideoUrl: null,
     activeVersionId: 'primary',
     loadingSource: false,
-    uploadToken: null,
-    uploadLimitMb: null,
-    uploading: false,
-    uploadXhr: null,
     preload: {
       awaitingStart: false,
       threshold: PRELOAD_SECONDS,
@@ -688,8 +680,8 @@
       state.phase = 'reconnecting';
       state.awaitingGesture = false;
       cancelPreloadWarmup();
-      abortUpload();
-      hideUploadProgress();
+      peers.reset();
+      if (state.roomState?.peer) clearPlayer();
       hideTapOverlay();
       updateConnectionBadge();
       updateRoomDisplay();
@@ -734,6 +726,7 @@
       case 'welcome':
         onWelcome(message);
         break;
+      case 'signal': peers.receive(message); break;
       case 'users':
         onUsers(message);
         break;
@@ -861,6 +854,7 @@
 
   function normalizeRoomState(raw) {
     return {
+      peer: raw.peer || null,
       provider: raw.provider === 'vk' ? 'vk' : 'native',
       videoUrl: typeof raw.videoUrl === 'string' ? raw.videoUrl : '',
       videoTitle: typeof raw.videoTitle === 'string' ? raw.videoTitle : '',
@@ -919,13 +913,6 @@
     state.joined = true;
     state.phase = 'room';
     state.you = message.you || null;
-    state.uploadToken = typeof message.uploadToken === 'string' ? message.uploadToken : null;
-    state.uploadLimitMb =
-      message.uploadLimitMb === null
-        ? null
-        : Number.isFinite(Number(message.uploadLimitMb))
-          ? Number(message.uploadLimitMb)
-          : null;
     state.preload = normalizePreload(message.preload);
     state.preloadPending = false;
     state.lastBufferReportAt = 0;
@@ -986,7 +973,6 @@
     applyServerState('load');
     updateRoomDisplay();
     renderTracksPanel();
-    updateUploadLimitLabel();
     updatePreloadOverlay();
     updateConnectionBadge();
     reportViewerStatus(true);
@@ -994,6 +980,7 @@
 
   function onUsers(message) {
     state.users = Array.isArray(message.users) ? message.users : [];
+    peers.members(state.users);
     const ids = new Set(state.users.map((user) => user.id));
     for (const id of Array.from(state.viewerStates.keys())) {
       if (!ids.has(id)) state.viewerStates.delete(id);
@@ -1069,6 +1056,7 @@
     updatePreloadOverlay();
     reportViewerStatus(true);
 
+    if (message.action === 'load' && !next.videoUrl) return;
     if (message.action === 'load' && actor && actor.name && !isMine) {
       toast(`${actor.name} включает: «${next.videoTitle || 'Видео'}»`);
     } else if (message.action === 'load' && isMine) {
@@ -1159,6 +1147,8 @@
   }
 
   function applyServerState(action) {
+    peers.sync(state.roomState, state.you?.id);
+    $('peer-stop').hidden = !state.roomState?.peer || state.roomState.peer.host !== state.you?.id;
     const roomState = state.roomState;
     const video = els.video;
 
@@ -1194,12 +1184,32 @@
       els.playerPlaceholder.hidden = true;
       video.hidden = false;
       showBuffering(true, 'Загружаем фильм…');
+      if (roomState.peer && desiredUrl === roomState.videoUrl) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.preload = 'auto';
+        peers.source().then(src => {
+          if (state.loadedUrl === desiredUrl) video.src = src;
+        }).catch(()=>{
+          if (state.loadedUrl === desiredUrl) toast('Не удалось подключиться. Откройте комнату в Chrome или Edge через HTTPS.', 'error');
+        });
+        return;
+      }
       video.preload = isUploadedMediaUrl(desiredUrl) ? 'auto' : 'metadata';
       video.src = desiredUrl;
       video.load();
       return;
     }
 
+    if (roomState.peer && roomState.awaitingStart && !state.loadingSource) {
+      cancelPreloadWarmup();
+      video.pause();
+      if (video.readyState >= 1 && Math.abs(video.currentTime-roomState.position)>0.05) setVideoTime(roomState.position);
+      state.lastBufferReportAt = 0;
+      drivePreload();
+      return;
+    }
     if (action === 'pause') {
       state.awaitingGesture = false;
       hideTapOverlay();
@@ -1949,7 +1959,7 @@
     const roomState = state.roomState;
 
     if (!roomState || !roomState.videoUrl) {
-      els.playState.textContent = 'Вставьте ссылку на VK Видео или загрузите файл';
+      els.playState.textContent = 'Вставьте ссылку на VK Видео или выберите файл';
       els.syncDot.className = 'sync-dot';
       els.speedSelect.disabled = true;
       return;
@@ -2061,8 +2071,9 @@
     const video = els.video;
     const hasDuration = Number.isFinite(video.duration) && video.duration > 0;
     const startPosition = clampToDuration(expectedPosition(roomState), video.duration);
-    const target = hasDuration ? Math.min(PRELOAD_SECONDS, video.duration) : PRELOAD_SECONDS;
-    const ahead = bufferedAhead(video, startPosition);
+    const target = hasDuration ? Math.min(PRELOAD_SECONDS, Math.max(0.1,video.duration-startPosition)) : PRELOAD_SECONDS;
+    const local = roomState.peer && roomState.peer.host === state.you?.id && state.activeVersionId === 'primary';
+    const ahead = local && video.readyState >= 2 ? target : bufferedAhead(video, startPosition);
     return {
       startPosition,
       target,
@@ -2073,7 +2084,7 @@
 
   function reportBuffer(force = false) {
     const roomState = state.roomState;
-    if (!state.joined || !roomState || !roomState.videoUrl || !roomState.awaitingStart) return;
+    if (!state.joined || !roomState || !roomState.videoUrl || (!roomState.awaitingStart && !roomState.peer)) return;
     if (state.loadedUrl !== effectiveVideoUrl()) return;
     const video = els.video;
     if (video.readyState < 1) return;
@@ -2086,6 +2097,7 @@
 
     sendRaw({
       type: 'buffer',
+      revision:roomState.revision,
       videoUrl: roomState.videoUrl,
       ahead: Math.round(ahead * 10) / 10,
       target: Math.round(target * 10) / 10,
@@ -2255,6 +2267,9 @@
       return;
     }
     if (state.preloadPending) return;
+    if (state.bufferWarmup && roomState.peer && els.video.currentTime > stats.startPosition + 2) {
+      setVideoTime(stats.startPosition);
+    }
     if (!state.bufferWarmup) startPreloadWarmup();
   }
 
@@ -2325,184 +2340,23 @@
       els.preloadUsers.appendChild(item);
     }
 
+    if (roomState.peer?.resume) {
+      els.preloadStartBtn.disabled = true;
+      els.preloadStartBtn.textContent = 'Продолжим автоматически';
+      return;
+    }
     els.preloadStartBtn.disabled =
       !preload.allReady || state.preloadPending || !state.joined;
     els.preloadStartBtn.textContent = state.preloadPending ? 'Запускаем…' : 'Старт для всех';
   }
 
-  function updateUploadLimitLabel() {
-    if (!els.uploadLimit) return;
-    const megabytes = Number(state.uploadLimitMb);
-    if (state.uploadLimitMb === null) {
-      els.uploadLimit.textContent = 'без ограничения';
-      return;
-    }
-    if (!Number.isFinite(megabytes) || megabytes <= 0) {
-      els.uploadLimit.textContent = 'загрузка отключена';
-      return;
-    }
-    if (megabytes >= 1024) {
-      const gigabytes = megabytes / 1024;
-      els.uploadLimit.textContent = `${gigabytes.toFixed(Number.isInteger(gigabytes) ? 0 : 1).replace('.', ',')} ГБ`;
-    } else {
-      els.uploadLimit.textContent = `${Math.round(megabytes)} МБ`;
-    }
-  }
-
-  function setUploadProgress(percent, text) {
-    const value = clamp(Number(percent) || 0, 0, 100);
-    els.uploadProgress.hidden = false;
-    els.uploadProgressFill.style.width = `${value}%`;
-    els.uploadProgressText.textContent = text;
-    els.uploadCancel.hidden = !state.uploading;
-  }
-
-  function hideUploadProgress() {
-    els.uploadProgress.hidden = true;
-    els.uploadProgressFill.style.width = '0%';
-    els.uploadProgressText.textContent = '';
-    els.uploadCancel.hidden = true;
-  }
-
-  function abortUpload() {
-    const xhr = state.uploadXhr;
-    state.uploadXhr = null;
-    state.uploading = false;
-    if (xhr) {
-      try {
-        xhr.abort();
-      } catch {
-        /* noop */
-      }
-    }
-    els.uploadFile.disabled = false;
-    els.uploadTitle.disabled = false;
-  }
-
-  function uploadLocalFile(file) {
-    if (state.uploading) return;
-    const roomState = state.roomState;
-    if (!state.joined || state.phase !== 'room' || !roomState) {
-      toast('Сначала войдите в комнату', 'error');
-      return;
-    }
-    if (!state.uploadToken) {
-      toast('Нет доступа к загрузке. Переподключитесь и попробуйте ещё раз.', 'error');
-      return;
-    }
-    const uploadLimitMb = state.uploadLimitMb === null ? null : Number(state.uploadLimitMb);
-    if (uploadLimitMb !== null && !(uploadLimitMb > 0)) {
-      toast('Загрузка файлов на этом сервере отключена.', 'error');
-      return;
-    }
-
-    const extensionMatch = /\.[^.]+$/.exec(file.name.toLowerCase());
-    const extension = extensionMatch ? extensionMatch[0] : '';
-    if (!['.mp4', '.m4v', '.webm', '.mov', '.mkv'].includes(extension)) {
-      toast('Нужен файл .mp4, .m4v, .webm, .mov или .mkv', 'error');
-      return;
-    }
-    if (file.size <= 0) {
-      toast('Файл пустой', 'error');
-      return;
-    }
-    if (uploadLimitMb !== null && file.size > uploadLimitMb * 1024 * 1024) {
-      toast(`Файл больше ${uploadLimitMb.toLocaleString('ru-RU')} МБ`, 'error');
-      return;
-    }
-
-    const title =
-      els.uploadTitle.value.trim().slice(0, 200) ||
-      file.name.replace(/\.[^.]+$/, '').slice(0, 200) ||
-      'Видео';
-
-    state.uploading = true;
-    els.uploadFile.disabled = true;
-    els.uploadTitle.disabled = true;
-    setUploadProgress(0, 'Загрузка на сервер…');
-
-    const xhr = new XMLHttpRequest();
-    state.uploadXhr = xhr;
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      if (state.uploadXhr === xhr) state.uploadXhr = null;
-      state.uploading = false;
-      els.uploadFile.disabled = false;
-      els.uploadTitle.disabled = false;
-    };
-
-    xhr.open(
-      'POST',
-      `/api/upload?token=${encodeURIComponent(state.uploadToken)}&name=${encodeURIComponent(file.name)}`,
-      true,
-    );
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-
-    xhr.upload.addEventListener('progress', (event) => {
-      if (!event.lengthComputable) return;
-      const percent = Math.round((event.loaded / event.total) * 100);
-      setUploadProgress(percent, `Загрузка на сервер… ${percent}%`);
-    });
-
-    xhr.addEventListener('load', () => {
-      finish();
-      if (xhr.status >= 200 && xhr.status < 300) {
-        let data = null;
-        try {
-          data = JSON.parse(xhr.responseText);
-        } catch {
-          data = null;
-        }
-        if (!data || typeof data.url !== 'string') {
-          hideUploadProgress();
-          toast('Сервер не вернул ссылку на видео', 'error');
-          return;
-        }
-
-        const sent = sendControl({
-          action: 'load',
-          videoUrl: data.url,
-          videoTitle: title,
-        });
-        if (!sent) {
-          hideUploadProgress();
-          toast('Видео загружено, но нет связи с комнатой', 'error');
-          return;
-        }
-
-        els.uploadTitle.value = '';
-        setUploadProgress(100, 'Видео загружено. Ждём, пока у всех появится буфер…');
-        setTimeout(() => {
-          if (!state.uploading) hideUploadProgress();
-        }, 1800);
-        return;
-      }
-
-      let message = `Не удалось загрузить файл (код ${xhr.status})`;
-      try {
-        const data = JSON.parse(xhr.responseText);
-        if (data && data.error) message = data.error;
-      } catch {
-        /* noop */
-      }
-      hideUploadProgress();
-      toast(message, 'error');
-    });
-
-    xhr.addEventListener('error', () => {
-      finish();
-      hideUploadProgress();
-      if (state.phase === 'room') toast('Ошибка сети при загрузке файла', 'error');
-    });
-
-    xhr.addEventListener('abort', () => {
-      finish();
-      hideUploadProgress();
-    });
-
-    xhr.send(file);
+  function shareLocalFile(file) {
+    if (!state.joined) return toast('Войдите в комнату', 'error');
+    const info = peers.prepare(file);
+    if (!info) return;
+    const videoTitle = els.uploadTitle.value.trim() || file.name.replace(/\.[^.]+$/, '');
+    if (sendControl({action:'load',provider:'peer',videoTitle,...info})) els.uploadTitle.value='';
+    else toast('Нет связи с комнатой', 'error');
   }
 
   function normalizeSrclang(language) {
@@ -2995,15 +2849,13 @@
     state.activeVersionId = 'primary';
     state.loadingSource = false;
     state.activeSubtitleId = null;
-    state.uploadToken = null;
-    state.uploadLimitMb = null;
     state.preload = normalizePreload(null);
     state.preloadPending = false;
     state.lastBufferReportAt = 0;
     cancelPreloadWarmup();
     state.bufferWarmup = false;
     state.bufferWarmupBlocked = false;
-    abortUpload();
+    peers.reset();
     removeAllTrackElements();
     clearCustomSubtitles();
 
@@ -3018,7 +2870,7 @@
     els.presenceLabel.textContent = '';
     els.roomCode.textContent = '······';
     els.videoTitle.textContent = 'Ничего не выбрано';
-    els.playState.textContent = 'Вставьте ссылку на VK Видео или загрузите файл';
+    els.playState.textContent = 'Вставьте ссылку на VK Видео или выберите файл';
     els.syncDot.className = 'sync-dot';
     els.speedSelect.disabled = true;
     els.tracksPanel.hidden = true;
@@ -3031,10 +2883,8 @@
     els.subtitleUpload.value = '';
     els.uploadTitle.value = '';
     els.uploadFile.value = '';
-    hideUploadProgress();
     els.preloadOverlay.hidden = true;
     els.preloadStartBtn.disabled = true;
-    updateUploadLimitLabel();
     hideJoinError();
 
     if (keepCode && previousCode) {
@@ -3667,18 +3517,16 @@
       els.urlInput.value = '';
     });
 
+    $('peer-stop').addEventListener('click', () => {
+      if (state.roomState?.peer?.host === state.you?.id) {
+        sendControl({action:'stopPeer',videoUrl:state.roomState.videoUrl});
+      }
+    });
     els.uploadFile.addEventListener('change', () => {
       const file =
         els.uploadFile.files && els.uploadFile.files[0] ? els.uploadFile.files[0] : null;
       els.uploadFile.value = '';
-      if (file) uploadLocalFile(file);
-    });
-
-    els.uploadCancel.addEventListener('click', () => {
-      if (!state.uploading || !state.uploadXhr) return;
-      abortUpload();
-      hideUploadProgress();
-      toast('Загрузка отменена.');
+      if (file) shareLocalFile(file);
     });
 
     els.viewersList.addEventListener('click', (event) => {
@@ -3893,6 +3741,10 @@
       state.loadingSource = false;
       if (!state.loadedUrl) return;
       showBuffering(false);
+      if (state.roomState?.peer && state.loadedUrl === state.roomState.videoUrl) {
+        toast('Не удалось воспроизвести трансляцию. Проверьте соединение и формат файла.', 'error');
+        return;
+      }
       const isDerivedAudio = /\/api\/media-audio\//.test(state.loadedUrl);
       const isMkv = /\.mkv(?:\?|$)/i.test(state.loadedUrl);
       toast(
@@ -4023,13 +3875,15 @@
     setJoinBusy(false);
     updateConnectionBadge();
     updatePlaybackInfo();
-    updateUploadLimitLabel();
 
     setInterval(syncTick, 2000);
     setInterval(vkSyncTick, 500);
     setInterval(updatePlaybackInfo, 1000);
     setInterval(reportViewerStatus, 1000);
-    setInterval(() => drivePreload(), 1000);
+    setInterval(() => {
+      drivePreload();
+      if (state.roomState?.peer && state.roomState.playing) reportBuffer();
+    }, 750);
     setInterval(() => {
       if (state.joined) sendRaw({ type: 'ping' });
     }, 15000);

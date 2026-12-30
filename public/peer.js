@@ -1,0 +1,175 @@
+// One ordered WebRTC data channel per viewer. Only signalling crosses the room socket.
+function createFileStream(send, notify) {
+  const links = new Map();
+  let active, pending, serial = 0;
+  const worker = navigator.serviceWorker;
+  const fail = () => notify('Нет прямого соединения. Проверьте сеть и перезайдите в комнату.');
+  function close(id) {
+    const link = links.get(id);
+    if (!link) return;
+    links.delete(id);
+    clearTimeout(link.timer);
+    link.pc.close();
+    for (const request of link.requests.values()) request.finish(null);
+  }
+  function reset() {
+    for (const id of links.keys()) close(id);
+    if (active?.file) URL.revokeObjectURL(active.src);
+    active = null;
+  }
+  function prepare(file) {
+    if (!window.RTCPeerConnection || !worker || !window.isSecureContext) {
+      notify('Для трансляции откройте сайт через HTTPS в Chrome или Edge.');
+      return;
+    }
+    const mime = {mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska'}[file.name.split('.').pop().toLowerCase()];
+    if (!file.size || typeof mime !== 'string') return notify('Выберите непустой видеофайл.');
+    pending = file;
+    return {size:file.size,mime};
+  }
+  function sync(room,me) {
+    if (active?.key === room?.videoUrl) return;
+    reset();
+    if (!room?.peer) return;
+    const hosting = me === room.peer.host;
+    const file = hosting ? pending : null;
+    if (hosting && !file) return fail();
+    pending = null;
+    active = {...room.peer,key:room.videoUrl,file,
+      src:file ? URL.createObjectURL(file) : '/peer-media/'+crypto.randomUUID()};
+  }
+  async function source() {
+    const session = active;
+    if (!session) throw Error();
+    if (!session.file) {
+      if (!worker || !window.RTCPeerConnection) throw Error();
+      await worker.register('/peer-worker.js');
+      await worker.ready;
+      if (!worker.controller) await new Promise((resolve,reject)=>{
+        const timeout=setTimeout(reject,8000);
+        worker.addEventListener('controllerchange',()=>{clearTimeout(timeout);resolve();},{once:true});
+      });
+      if (session !== active) throw Error();
+      if (!links.has(session.host)) {
+        const link = connect(session.host);
+        attach(link,link.pc.createDataChannel('file'));
+        await link.pc.setLocalDescription(await link.pc.createOffer());
+        link.send({description:link.pc.localDescription});
+      }
+    }
+    return session.src;
+  }
+  function connect(id) {
+    const session = active;
+    const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+    const link = {pc,id,session,requests:new Map(),ice:[],send:signal=>{
+      if (links.get(id)===link) send({type:'signal',to:id,videoUrl:session.key,signal});
+    }};
+    links.set(id,link);
+    link.timer = setTimeout(()=>lost(link),25000);
+    pc.onicecandidate = e => { if(e.candidate) link.send({candidate:e.candidate}); };
+    pc.onconnectionstatechange = ()=>{if(pc.connectionState==='failed') lost(link);};
+    pc.ondatachannel = e => attach(link,e.channel);
+    return link;
+  }
+  function lost(link) {
+    if (links.get(link.id)!==link) return;
+    close(link.id);
+    fail();
+  }
+  async function receive({from,videoUrl,signal}) {
+    if (!active || active.key!==videoUrl || !signal) return;
+    let link = links.get(from);
+    if (active.file && signal.description?.type==='offer') {
+      close(from);
+      link = connect(from);
+    }
+    if (!link) return;
+    const {pc} = link;
+    try {
+      if (signal.candidate) {
+        if (!pc.remoteDescription) link.ice.push(signal.candidate);
+        else await pc.addIceCandidate(signal.candidate);
+      } else if (signal.description?.type===(active.file?'offer':'answer')) {
+        await pc.setRemoteDescription(signal.description);
+        for (const c of link.ice.splice(0)) await pc.addIceCandidate(c);
+        if (active?.file) {
+          await pc.setLocalDescription(await pc.createAnswer());
+          link.send({description:pc.localDescription});
+        }
+      }
+    } catch { lost(link); }
+  }
+  function attach(link,channel) {
+    if (link.channel) return channel.close();
+    link.channel = channel;
+    channel.binaryType='arraybuffer';
+    channel.bufferedAmountLowThreshold=262144;
+    channel.onclose=()=>lost(link);
+    channel.onerror=()=>lost(link);
+    channel.onopen=()=>{
+      clearTimeout(link.timer);
+      for (const req of link.requests.values()) channel.send(req.json);
+    };
+    const file=link.session.file;
+    let queued=0, chain=Promise.resolve();
+    channel.onmessage=({data})=>{
+      if (file) {
+        if (typeof data!=='string' || data.length>150 || ++queued>32) return lost(link);
+        chain=chain.then(async()=>{
+          const {id,offset,length}=JSON.parse(data);
+          if (![id,offset,length].every(Number.isSafeInteger) || offset<0 || length<1 ||
+              length>524288 || offset+length>file.size) throw Error();
+          const block=new Uint8Array(await file.slice(offset,offset+length).arrayBuffer());
+          for(let pos=0;pos<block.length;pos+=16380) {
+            if (channel.bufferedAmount>1048576) await new Promise((resolve,reject)=>{
+              channel.onbufferedamountlow=()=>{
+                channel.removeEventListener('close',reject);
+                resolve();
+              };
+              channel.addEventListener('close',reject,{once:true});
+            });
+            if (links.get(link.id)!==link) return;
+            const chunk=block.subarray(pos,pos+16380);
+            const packet=new Uint8Array(chunk.length+4);
+            new DataView(packet.buffer).setUint32(0,id);
+            packet.set(chunk,4);
+            channel.send(packet);
+          }
+          queued--;
+        }).catch(()=>lost(link));
+      } else {
+        if (!(data instanceof ArrayBuffer) || data.byteLength<5) return lost(link);
+        const req=link.requests.get(new DataView(data).getUint32(0));
+        if (!req) return;
+        const chunk=new Uint8Array(data,4);
+        if (req.pos+chunk.length>req.bytes.length) return lost(link);
+        req.bytes.set(chunk,req.pos);
+        req.pos+=chunk.length;
+        if(req.pos===req.bytes.length) req.finish(req.bytes.buffer);
+      }
+    };
+  }
+  worker?.addEventListener('message',({data,ports})=>{
+    if (data?.type!=='read-peer' || !ports[0]) return;
+    const port=ports[0];
+    const link=links.get(active?.host);
+    if (!link || active.src!==data.path) return port.postMessage(null);
+    const {offset,length}=data;
+    if (!length) return port.postMessage({size:active.size,mime:active.mime});
+    if (link.requests.size>=32 || length>524288) return port.postMessage(null);
+    const id=++serial;
+    const json=JSON.stringify({id,offset,length});
+    const timer=setTimeout(()=>finish(null),40000);
+    function finish(buffer) {
+      clearTimeout(timer);
+      link.requests.delete(id);
+      port.postMessage(buffer,buffer?[buffer]:[]);
+      port.close();
+    }
+    link.requests.set(id,{json,pos:0,bytes:new Uint8Array(length),finish});
+    if(link.channel.readyState==='open') link.channel.send(json);
+  });
+  return {prepare,sync,source,receive,reset:()=>{reset();pending=null;},
+    members(users){for(const id of links.keys()) if(!users.some(u=>u.id===id)) close(id);}};
+}

@@ -14,7 +14,8 @@
     <link rel="stylesheet" href="/styles.css?v=14">
     <link rel="stylesheet" href="/liquid-glass.css?v=22">
     <script src="/waves.js?v=4" defer></script>
-    <script src="/app.js?v=26" defer></script>
+    <script src="/peer.js?v=2" defer></script>
+    <script src="/app.js?v=28" defer></script>
     <style id="cue-style"></style>
   </head>
   <body>
@@ -220,7 +221,7 @@
               <h2 id="video-title">Ничего не выбрано</h2>
               <p class="now-playing__state">
                 <span id="sync-dot" class="sync-dot"></span>
-                <span id="play-state">Вставьте ссылку на VK Видео или загрузите файл</span>
+                <span id="play-state">Вставьте ссылку на VK Видео или выберите файл</span>
               </p>
             </div>
 
@@ -445,7 +446,7 @@
             </details>
 
             <div class="upload-box">
-              <h3 class="upload-box__title">Своё видео с компьютера</h3>
+              <h3 class="upload-box__title">Трансляция с компьютера</h3>
               <label class="field" for="upload-title">
                 <span class="field__label">Название <em>— необязательно</em></span>
                 <input
@@ -457,7 +458,7 @@
                 >
               </label>
               <label class="btn btn--primary btn--small upload-file-btn">
-                Выбрать видеофайл
+                Выбрать файл для трансляции
                 <input
                   id="upload-file"
                   class="sr-only"
@@ -465,26 +466,9 @@
                   accept=".mp4,.m4v,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-m4v,video/x-matroska"
                 >
               </label>
-              <div id="upload-progress" class="upload-progress" hidden>
-                <div class="upload-progress__bar">
-                  <span id="upload-progress-fill"></span>
-                </div>
-                <button
-                  id="upload-cancel"
-                  class="upload-progress__cancel"
-                  type="button"
-                  aria-label="Отменить загрузку"
-                  title="Отменить загрузку"
-                  hidden
-                >×</button>
-                <span id="upload-progress-text" class="upload-progress__text"></span>
-              </div>
-              <p class="hint">
-                MP4 (H.264), WebM, MOV или MKV. Файл загрузится на сервер, друг сможет
-                смотреть его без скачивания. MKV поддерживается современными Chrome и Edge;
-                H.265 внутри MKV может не открыться. Ограничение: <span id="upload-limit">без ограничения</span>.
-                Загружайте только свои видео или контент, на который у вас есть права.
-              </p>
+              <button id="peer-stop" class="btn btn--ghost btn--small" type="button" hidden>Завершить трансляцию</button>
+              <p class="hint">Файл передаётся напрямую всем участникам комнаты. Любой участник сможет получить файл. Делитесь только с теми, кому доверяете. Не закрывайте вкладку. Лучше всего работает MP4 (H.264 + AAC) в Chrome и Edge.</p>
+              <p class="hint">Если у кого-то останется меньше 10 секунд видео, поставим фильм на паузу. Продолжим, когда у всех будет 15 секунд.</p>
             </div>
           </section>
 

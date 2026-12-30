@@ -414,6 +414,7 @@ async function serveStatic(req, res, rawPathname) {
   const extension = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[extension] || 'application/octet-stream';
   const cacheControl =
+    pathname === '/peer-worker.js' ? 'no-cache' :
     extension === '.css' || extension === '.js'
       ? 'public, max-age=31536000, immutable'
       : extension === '.svg'
@@ -1147,8 +1148,56 @@ function freshState() {
   };
 }
 
+function peerUpdate(room, action) {
+  const state = room.state;
+  state.updatedAt = Date.now();
+  state.revision++;
+  broadcast(room, { type:'state', state:cloneState(state), action, serverNow:state.updatedAt });
+  broadcastPreload(room);
+}
+
+function holdPeers(room) {
+  const s = room.state;
+  if (!s.peer || !s.playing) return;
+  s.position += (Date.now() - s.updatedAt) * s.rate / 1000;
+  s.playing = false;
+  s.awaitingStart = s.peer.resume = true;
+  room.buffers.clear();
+  peerUpdate(room, 'pause');
+}
+
+function peerLeft(room, id, stopped = false) {
+  const s = room.state;
+  if (!s.peer) return;
+  if (s.peer.host === id) {
+    Object.assign(s, { peer:null, videoUrl:'', videoTitle:'', playing:false, awaitingStart:false, position:0, versions:[], subtitles:[] });
+    room.buffers.clear();
+    peerUpdate(room, 'load');
+    broadcast(room, {type:'system', text:stopped ? 'Трансляция завершена.' : 'Ведущий вышел. Трансляция завершена.', ts:Date.now()});
+  } else if (s.peer.resume && isPreloadReady(room)) resumePeers(room);
+}
+
+function resumePeers(room) {
+  const s = room.state;
+  s.awaitingStart = s.peer.resume = false;
+  s.playing = true;
+  peerUpdate(room, 'play');
+}
+
+function signalPeer(ws, msg) {
+  if (!ws.ctx) return;
+  const {room,user} = ws.ctx;
+  const {peer,videoUrl} = room.state;
+  if (!peer || msg.videoUrl !== videoUrl || msg.to === user.id) return;
+  if (peer.host !== user.id && msg.to !== peer.host) return;
+  for (const [target, member] of room.users) {
+    if (member.id === msg.to) send(target,{type:'signal',from:user.id,videoUrl,signal:msg.signal});
+  }
+}
+
 function cloneState(state) {
   return {
+    peer: state.peer || null,
     provider: state.provider === 'vk' ? 'vk' : 'native',
     videoUrl: state.videoUrl,
     videoTitle: state.videoTitle,
@@ -1293,11 +1342,14 @@ function isPreloadReady(room) {
 function handleBuffer(ws, msg) {
   if (!ws.ctx) return;
   const { room } = ws.ctx;
-  if (!room.state.awaitingStart) return;
+  const s = room.state;
+  if (!s.awaitingStart && !s.peer) return;
+  if (s.peer && msg.revision !== s.revision) return;
   if (typeof msg.videoUrl !== 'string' || msg.videoUrl !== room.state.videoUrl) return;
 
   const now = Date.now();
-  if (ws.lastBufferAt && now - ws.lastBufferAt < 150) return;
+  if (ws.lastBufferAt && ws.lastBufferRevision === s.revision && now - ws.lastBufferAt < 150) return;
+  ws.lastBufferRevision = s.revision;
   ws.lastBufferAt = now;
 
   room.buffers.set(ws, {
@@ -1307,6 +1359,13 @@ function handleBuffer(ws, msg) {
     updatedAt: now,
   });
 
+  if (s.peer) {
+    const b = room.buffers.get(ws);
+    b.ready = b.ready && b.ahead >= b.target - 0.1;
+    if (s.playing && !b.ready && b.ahead < Math.min(10,b.target)) return holdPeers(room);
+    if (!s.awaitingStart) return;
+    if (s.peer.resume && isPreloadReady(room)) return resumePeers(room);
+  }
   broadcastPreload(room);
 }
 
@@ -1387,6 +1446,7 @@ function handleJoin(ws, msg) {
   ws.clientId = clientId;
   ws.uploadToken = crypto.randomBytes(24).toString('base64url');
   uploadTokens.set(ws.uploadToken, ws);
+  holdPeers(room);
   room.users.set(ws, user);
   if (room.emptyTimer) {
     clearTimeout(room.emptyTimer);
@@ -1459,10 +1519,26 @@ async function handleControl(ws, msg) {
       ? msg.controlId.slice(0, 64)
       : undefined;
 
+  if (action === 'stopPeer') {
+    if (state.peer?.host === user.id && state.videoUrl === msg.videoUrl) peerLeft(room,user.id,true);
+    return;
+  }
   if (action === 'load') {
     room.loadGeneration = (room.loadGeneration || 0) + 1;
     const loadGeneration = room.loadGeneration;
-    if (msg.provider === 'vk') {
+    if (msg.provider === 'peer') {
+      if (!Number.isSafeInteger(msg.size) || msg.size <= 0 ||
+          !['video/mp4','video/webm','video/quicktime','video/x-matroska'].includes(msg.mime)) {
+        return sendError(ws,'BAD_FILE','Неподдерживаемый файл.');
+      }
+      Object.assign(state, {
+        provider:'native', videoUrl:'peer:' + crypto.randomUUID(),
+        videoTitle:sanitizePlain(msg.videoTitle,200) || 'Трансляция',
+        peer:{host:user.id,size:msg.size,mime:msg.mime,resume:false},
+        playing:false, position:0, rate:1, awaitingStart:true, versions:[], subtitles:[]
+      });
+      room.buffers.clear();
+    } else if (msg.provider === 'vk') {
       const parsed = parseVkVideoUrl(msg.url ?? msg.videoUrl);
       if (!parsed) {
         sendError(
@@ -1490,6 +1566,7 @@ async function handleControl(ws, msg) {
       if (rooms.get(room.code) !== room) return;
       if (room.loadGeneration !== loadGeneration) return;
       now = Date.now();
+      state.peer = null;
       state.provider = 'vk';
       state.videoUrl = resolved.embedUrl;
       state.videoTitle = resolved.title || 'VK Видео';
@@ -1512,6 +1589,7 @@ async function handleControl(ws, msg) {
         return;
       }
       const videoTitle = sanitizePlain(msg.videoTitle, 200) || 'Видео';
+      state.peer = null;
       state.provider = 'native';
       state.videoUrl = videoUrl;
       state.videoTitle = videoTitle;
@@ -1535,11 +1613,18 @@ async function handleControl(ws, msg) {
       return;
     }
     state.position = clampNumber(msg.position, 0, MAX_MEDIA_POSITION, state.position);
+    if (state.peer) state.peer.resume = false;
     state.playing = action === 'play';
     if (action === 'play') state.awaitingStart = false;
   } else if (action === 'seek') {
     if (!state.videoUrl) return;
     state.position = clampNumber(msg.position, 0, MAX_MEDIA_POSITION, state.position);
+    if (state.peer) {
+      room.buffers.clear();
+      state.peer.resume = state.playing || state.peer.resume;
+      state.playing = false;
+      state.awaitingStart = true;
+    }
   } else if (action === 'rate') {
     if (!state.videoUrl) return;
     if (state.provider === 'vk') return;
@@ -1661,6 +1746,7 @@ function handleKick(ws, msg) {
   room.users.delete(targetWs);
   room.buffers.delete(targetWs);
   room.viewerStates.delete(targetWs);
+  peerLeft(room,targetWs.ctx.user.id);
   targetWs.ctx = null;
 
   send(targetWs, {
@@ -1695,6 +1781,7 @@ function leaveRoom(ws) {
     ws.uploadToken = null;
   }
   room.users.delete(ws);
+  peerLeft(room,user.id);
 
   if (room.users.size === 0) {
     room.emptyTimer = setTimeout(() => {
@@ -1782,6 +1869,7 @@ wss.on('connection', (ws) => {
         case 'kick':
           handleKick(ws, msg);
           break;
+        case 'signal': signalPeer(ws,msg); break;
         case 'buffer':
           handleBuffer(ws, msg);
           break;
