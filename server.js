@@ -1254,6 +1254,7 @@ function viewerStates(room) {
     const status = room.viewerStates.get(ws);
     return {
       id: user.id,
+      ...(room.state.peer && status?.diagnostics ? {diagnostics:status.diagnostics} : {}),
       active: Boolean(status && status.active),
       playing: Boolean(status && status.active && status.playing),
       position: status ? Number(status.position) || 0 : 0,
@@ -1379,9 +1380,23 @@ function handleViewerState(ws, msg) {
   const active = msg.active === true;
   const playing = active && msg.playing === true;
   const position = active ? clampNumber(msg.position, 0, MAX_MEDIA_POSITION, 0) : 0;
+  let diagnostics = null;
+  if (room.state.peer && msg.videoUrl === room.state.videoUrl && msg.diagnostics) {
+    const data = msg.diagnostics;
+    const hosting = room.state.peer.host === ws.ctx.user.id;
+    const valid = ['connected','connecting','failed','disconnected','unsupported','error','alternate'];
+    diagnostics = {
+      status: hosting ? 'hosting' : valid.includes(data.status) ? data.status : 'connecting',
+      speed: clampNumber(data.speed,0,100000,0),
+      ahead: !hosting && Number.isFinite(data.ahead) ? clampNumber(data.ahead,0,MAX_MEDIA_POSITION,0) : null,
+      ready: data.ready === true,
+      mediaError: data.mediaError === true
+    };
+  }
   const previous = room.viewerStates.get(ws);
   if (
     previous &&
+    !diagnostics && !previous.diagnostics &&
     previous.active === active &&
     previous.playing === playing &&
     Math.abs(previous.position - position) < 0.15
@@ -1390,6 +1405,7 @@ function handleViewerState(ws, msg) {
   }
 
   room.viewerStates.set(ws, {
+    diagnostics,
     active,
     playing,
     position: Math.round(position * 10) / 10,

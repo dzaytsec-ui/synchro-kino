@@ -4,6 +4,24 @@ function createFileStream(send, notify) {
   let active, pending, serial = 0;
   const worker = navigator.serviceWorker;
   const fail = () => notify('Нет прямого соединения. Проверьте сеть и перезайдите в комнату.');
+  // Count useful file bytes, excluding signalling and packet headers.
+  function metrics() {
+    if (!active) return null;
+    const now = performance.now();
+    const elapsed = now - active.sampleAt;
+    if (elapsed >= 750) {
+      active.speed = Math.round(active.bytes * 8 / elapsed) / 1000;
+      active.bytes = 0;
+      active.sampleAt = now;
+    }
+    const link = links.get(active.host);
+    let status = 'connecting';
+    if (active.file) status = 'hosting';
+    else if (active.failed) status = 'failed';
+    else if (link?.pc.connectionState === 'disconnected') status = 'disconnected';
+    else if (link?.channel?.readyState === 'open') status = 'connected';
+    return {status, speed:active.speed};
+  }
   function close(id) {
     const link = links.get(id);
     if (!link) return;
@@ -35,7 +53,7 @@ function createFileStream(send, notify) {
     const file = hosting ? pending : null;
     if (hosting && !file) return fail();
     pending = null;
-    active = {...room.peer,key:room.videoUrl,file,
+    active = {...room.peer,key:room.videoUrl,file,bytes:0,speed:0,sampleAt:performance.now(),
       src:file ? URL.createObjectURL(file) : '/peer-media/'+crypto.randomUUID()};
   }
   async function source() {
@@ -74,6 +92,7 @@ function createFileStream(send, notify) {
   }
   function lost(link) {
     if (links.get(link.id)!==link) return;
+    if (!link.session.file) link.session.failed = true;
     close(link.id);
     fail();
   }
@@ -135,6 +154,7 @@ function createFileStream(send, notify) {
             new DataView(packet.buffer).setUint32(0,id);
             packet.set(chunk,4);
             channel.send(packet);
+            link.session.bytes += chunk.length;
           }
           queued--;
         }).catch(()=>lost(link));
@@ -144,6 +164,7 @@ function createFileStream(send, notify) {
         if (!req) return;
         const chunk=new Uint8Array(data,4);
         if (req.pos+chunk.length>req.bytes.length) return lost(link);
+        link.session.bytes += chunk.length;
         req.bytes.set(chunk,req.pos);
         req.pos+=chunk.length;
         if(req.pos===req.bytes.length) req.finish(req.bytes.buffer);
@@ -170,6 +191,6 @@ function createFileStream(send, notify) {
     link.requests.set(id,{json,pos:0,bytes:new Uint8Array(length),finish});
     if(link.channel.readyState==='open') link.channel.send(json);
   });
-  return {prepare,sync,source,receive,reset:()=>{reset();pending=null;},
+  return {prepare,sync,source,receive,metrics,reset:()=>{reset();pending=null;},
     members(users){for(const id of links.keys()) if(!users.some(u=>u.id===id)) close(id);}};
 }

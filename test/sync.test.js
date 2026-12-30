@@ -787,3 +787,34 @@ test('peer: доступ внутри комнаты, пауза ниже 10 с,
     assert.ok(!guest.queue.some(m=>m.type==='state' && m.action==='play'));
   } finally { host.close(); guest.close(); outsider.close(); }
 });
+
+test('диагностика трансляции обновляется на паузе и сбрасывается при смене фильма', async () => {
+  const host = new Client(), guest = new Client();
+  try {
+    await Promise.all([host.open(),guest.open()]);
+    host.send({type:'join',name:'Ведущий',room:''});
+    const {room} = await host.waitFor(m=>m.type==='welcome');
+    guest.send({type:'join',name:'Зритель',room:room.code});
+    const {you} = await guest.waitFor(m=>m.type==='welcome');
+    host.send({type:'control',action:'load',provider:'peer',size:1024,mime:'video/mp4'});
+    const {state} = await guest.waitFor(m=>m.type==='state');
+    const report = diagnostics => guest.send({type:'viewer-state',videoUrl:state.videoUrl,diagnostics});
+    const read = async status => {
+      const row = m=>m.states.find(v=>v.id===you.id);
+      const event = await host.waitFor(m=>m.type==='viewer-states' && row(m)?.diagnostics?.status===status);
+      return row(event).diagnostics;
+    };
+    report({status:'connected',speed:22.3,ahead:12.5});
+    const sample = await read('connected');
+    assert.equal(sample.speed,22.3);
+    assert.equal(sample.ahead,12.5);
+    await new Promise(resolve=>setTimeout(resolve,200));
+    report({status:'failed',speed:-3,ahead:null});
+    assert.equal((await read('failed')).speed,0);
+    host.send({type:'control',action:'load',videoUrl:'https://example.com/movie.mp4'});
+    await host.waitFor(m=>m.type==='state' && m.state.videoUrl==='https://example.com/movie.mp4');
+    const latest = await guest.waitFor(m=>m.type==='state' && !m.state.peer);
+    assert.equal(latest.state.provider,'native');
+    assert.equal((await host.waitFor(m=>m.type==='viewer-states' && m.serverNow>=latest.serverNow)).states.some(v=>v.diagnostics),false);
+  } finally {host.close();guest.close();}
+});

@@ -225,6 +225,8 @@
       const position = Number(item.position);
       result.set(item.id, {
         id: item.id,
+        diagnostics: item.diagnostics,
+        updatedAt: item.updatedAt,
         active: item.active === true,
         playing: item.active === true && item.playing === true,
         position: Number.isFinite(position) ? Math.max(0, position) : 0,
@@ -1177,6 +1179,7 @@
 
     if (isNewVideo) {
       state.loadedUrl = desiredUrl;
+      state.peerSourceError = false;
       state.loadingSource = true;
       state.awaitingGesture = false;
       state.programmaticSeekTarget = null;
@@ -1192,7 +1195,9 @@
         peers.source().then(src => {
           if (state.loadedUrl === desiredUrl) video.src = src;
         }).catch(()=>{
-          if (state.loadedUrl === desiredUrl) toast('Не удалось подключиться. Откройте комнату в Chrome или Edge через HTTPS.', 'error');
+          if (state.loadedUrl !== desiredUrl) return;
+          state.peerSourceError = true;
+          toast('Не удалось подключиться. Откройте комнату в Chrome или Edge через HTTPS.', 'error');
         });
         return;
       }
@@ -2147,14 +2152,25 @@
   function reportViewerStatus(force = false) {
     if (!state.joined || state.phase !== 'room') return;
     const local = getLocalViewerStatus();
+    const room = state.roomState;
+    const diagnostics = room?.peer ? peers.metrics() : null;
+    if (diagnostics) {
+      const video = els.video;
+      const stats = preloadStats(room);
+      diagnostics.ahead = video.readyState >= 1 ? Math.round(stats.ahead * 10) / 10 : null;
+      diagnostics.ready = stats.ready;
+      diagnostics.mediaError = Boolean(video.error || state.peerSourceError);
+      if (state.activeVersionId !== 'primary') diagnostics.status = 'alternate';
+    }
     const roundedPosition = Math.round(local.position * 10) / 10;
     const key = `${local.active ? 1 : 0}|${local.playing ? 1 : 0}|${roundedPosition}`;
     const now = Date.now();
-    if (!force && key === state.lastViewerReport.key) return;
+    if (!force && !diagnostics && key === state.lastViewerReport.key) return;
     if (!force && now - state.lastViewerReport.at < 500) return;
     state.lastViewerReport = { key, at: now };
     sendRaw({
       type: 'viewer-state',
+      ...(diagnostics ? {diagnostics,videoUrl:room.videoUrl} : {}),
       active: local.active,
       playing: local.playing,
       position: roundedPosition,
@@ -2945,6 +2961,12 @@
 
   function viewerMeta(status) {
     if (!status || !status.active) {
+      if (state.roomState?.peer && status?.diagnostics) {
+        const d = status.diagnostics;
+        const label = d.mediaError || ['failed','disconnected'].includes(d.status) ? 'нет видео'
+          : d.ready ? 'готов' : 'буферизация';
+        return {state:'idle',label};
+      }
       const hasVideo = Boolean(state.roomState && state.roomState.videoUrl);
       return { state: 'idle', label: hasVideo ? 'подключается' : 'ожидает фильм' };
     }
@@ -3010,12 +3032,50 @@
     kick.hidden = true;
     kick.title = 'Исключить участника';
     kick.setAttribute('aria-label', 'Исключить участника');
-    row.append(avatar, person, time, kick);
+    const network = makeElement('span','peer-info');
+    network.hidden = true;
+    network.append(makeElement('span','peer-link'),makeElement('span','peer-rate'),makeElement('span','peer-buffer'));
+    row.append(avatar, person, time, kick, network);
     return row;
   }
 
   // Reconcile rows in place: timecodes update without replacing nodes, so the
   // mint ↔ lavender status transition can animate and keyboard focus is kept.
+  function renderConnection(row, user, status) {
+    const peer = state.roomState?.peer;
+    const panel = row.querySelector('.peer-info');
+    panel.hidden = !peer;
+    row.classList.toggle('has-peer',Boolean(peer));
+    if (!peer) return;
+    const data = status?.diagnostics;
+    const stale = data && Date.now()+state.serverOffset-status.updatedAt > 8000;
+    const host = user.id === peer.host;
+    let mode = stale ? 'stale' : data?.status || (host ? 'hosting' : 'connecting');
+    if (!stale && data?.mediaError && !['failed','disconnected'].includes(mode)) mode = 'error';
+    const labels = {
+      hosting:'Ведущий', connected:'Напрямую', connecting:'Соединяемся…',
+      failed:'Нет связи · перезайдите', disconnected:'Связь прервалась',
+      stale:'Данные устарели', error:'Ошибка видео', alternate:'Другой источник'
+    };
+    const measuring = data && ['hosting','connected'].includes(mode);
+    const link = panel.querySelector('.peer-link');
+    const rate = panel.querySelector('.peer-rate');
+    const buffer = panel.querySelector('.peer-buffer');
+    link.textContent = labels[mode] || labels.connecting;
+    rate.hidden = !measuring;
+    rate.textContent = measuring ? (host ? '↑ ' : '↓ ') +
+      data.speed.toLocaleString('ru-RU',{maximumFractionDigits:2}) + ' Мбит/с' : '';
+    rate.title = host ? 'Общая отдача зрителям за последний интервал' : 'Скорость получения видео. При полном буфере может быть нулевой.';
+    const ahead = measuring && !host ? data.ahead : null;
+    buffer.hidden = host || !measuring;
+    buffer.textContent = !buffer.hidden ? 'Буфер '+(ahead == null ? '—' : ahead.toLocaleString('ru-RU')+' с') : '';
+    const low = ahead != null && ahead < 10 && !data.ready;
+    panel.dataset.tone = !measuring ? (mode === 'connecting' ? 'wait' : 'warn') : low ? 'warn' : 'ok';
+    panel.style.setProperty('--reserve',ahead == null ? '0%' : Math.min(100,ahead/15*100)+'%');
+    panel.classList.toggle('has-buffer',ahead != null);
+    row.setAttribute('aria-label',row.getAttribute('aria-label')+', '+[link,rate,buffer].map(n=>n.textContent).filter(Boolean).join(', '));
+  }
+
   function renderViewers() {
     const users = state.users;
     const count = users.length;
@@ -3092,6 +3152,7 @@
           kick.setAttribute('aria-label', `Исключить ${user.name} из комнаты`);
         }
       }
+      renderConnection(row,user,status);
       els.viewersList.appendChild(row);
     }
   }

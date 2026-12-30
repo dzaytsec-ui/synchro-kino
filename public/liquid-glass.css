@@ -305,3 +305,19 @@ body :is(.btn--primary,#choose-video):hover:not(:disabled,:active) {
   transform:none;
   color:#82380f;
 }
+.viewer-row.has-peer { flex-wrap:wrap; }
+.peer-info:not([hidden]) {
+  flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center;
+  gap:5px 12px; padding-top:8px; border-top:1px solid #ffffff36;
+  font-size:.76rem; line-height:1.45; font-variant-numeric:tabular-nums;
+  color:#fff; --signal:#92ffe3;
+}
+.peer-info[data-tone="warn"] { --signal:#ffca98; }
+.peer-info[data-tone="wait"] { --signal:#fff1cc; }
+.peer-link { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+.peer-link::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--signal); box-shadow:0 0 7px var(--signal); }
+.peer-rate { margin-left:auto; }
+.peer-info.has-buffer::after {
+  content:""; flex-basis:100%; height:3px; border-radius:3px;
+  background:linear-gradient(to right,var(--signal) var(--reserve),#ffffff33 var(--reserve));
+}
