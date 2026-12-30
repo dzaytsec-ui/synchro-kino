@@ -2459,7 +2459,17 @@
     };
   }
 
+  function embeddedSubtitleTracks() {
+    const external = new Set(state.subtitleTracks.map(info => info.element.track));
+    return Array.from(els.video.textTracks || []).filter(track =>
+      ['subtitles', 'captions'].includes(track.kind) && !external.has(track));
+  }
+
   function applySubtitleModes() {
+    embeddedSubtitleTracks().forEach((track, index) => {
+      const mode = state.activeSubtitleId === 'embedded:' + index ? 'showing' : 'disabled';
+      if (track.mode !== mode) track.mode = mode;
+    });
     for (const info of state.subtitleTracks) {
       const track = info.element.track;
       if (!track) continue;
@@ -2527,7 +2537,8 @@
       const info = showingTrack
         ? state.subtitleTracks.find((entry) => entry.element.track === showingTrack)
         : null;
-      const id = info ? info.id : null;
+      const embeddedIndex = embeddedSubtitleTracks().indexOf(showingTrack);
+      const id = info ? info.id : embeddedIndex >= 0 ? 'embedded:' + embeddedIndex : null;
       if (id !== state.activeSubtitleId) {
         state.activeSubtitleId = id;
         renderTracksPanel();
@@ -2538,7 +2549,8 @@
 
   function selectSubtitle(id) {
     state.activeSubtitleId =
-      id && state.subtitleTracks.some((info) => info.id === id) ? id : null;
+      id && (state.subtitleTracks.some(info => info.id === id) ||
+        embeddedSubtitleTracks().some((track, index) => id === 'embedded:' + index)) ? id : null;
     applySubtitleModes();
     renderTracksPanel();
   }
@@ -2682,7 +2694,7 @@
     }
 
     const embeddedAudio = getEmbeddedAudioTracks();
-    if (hasVideo && embeddedAudio.length > 1) {
+    if (hasVideo && embeddedAudio.length > 0) {
       els.versionOptions.appendChild(
         makeElement('p', 'track-subhead', 'Аудиодорожки внутри файла'),
       );
@@ -2744,7 +2756,20 @@
       );
     }
 
-    if (state.subtitleTracks.length === 0) {
+    const embeddedSubtitles = embeddedSubtitleTracks();
+    embeddedSubtitles.forEach((track, index) => {
+      const id = 'embedded:' + index;
+      els.subtitleOptions.appendChild(makeTrackOption({
+        name: 'subtitle',
+        value: id,
+        label: track.label || track.language || 'Дорожка ' + (index + 1),
+        hint: 'Встроенные субтитры',
+        checked: state.activeSubtitleId === id,
+        onChange: selectSubtitle,
+      }));
+    });
+
+    if (state.subtitleTracks.length === 0 && embeddedSubtitles.length === 0) {
       els.subtitleOptions.appendChild(
         makeElement(
           'p',
@@ -3791,12 +3816,16 @@
 
     try {
       els.video.textTracks.addEventListener('change', scheduleTextTrackSync);
+      els.video.textTracks.addEventListener('addtrack', renderTracksPanel);
+      els.video.textTracks.addEventListener('removetrack', renderTracksPanel);
     } catch {
       /* noop */
     }
 
     try {
       if (els.video.audioTracks && typeof els.video.audioTracks.addEventListener === 'function') {
+        els.video.audioTracks.addEventListener('addtrack', renderTracksPanel);
+        els.video.audioTracks.addEventListener('removetrack', renderTracksPanel);
         els.video.audioTracks.addEventListener('change', () => {
           if (!els.tracksPanel.hidden) renderTracksPanel();
         });
