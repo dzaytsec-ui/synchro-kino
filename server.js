@@ -1558,7 +1558,11 @@ async function handleControl(ws, msg) {
       Object.assign(state, {
         provider:'native', videoUrl:'peer:' + crypto.randomUUID(),
         videoTitle:sanitizePlain(msg.videoTitle,200) || 'Трансляция',
-        peer:{host:user.id,size:msg.size,mime:msg.mime,resume:false},
+        peer:{host:user.id,size:msg.size,mime:msg.mime,resume:false,
+          audio:Array.isArray(msg.audio)?msg.audio.slice(0,128).map(x=>sanitizePlain(String(x),80)):[],
+          subs:Array.isArray(msg.subs)?msg.subs.slice(0,128).map(x=>({
+            bitmap:x?.bitmap===true,label:sanitizePlain(String(x?.label),80),size:Number.isSafeInteger(x?.size)&&x.size>0?x.size:0
+          })):[]},
         playing:false, position:0, rate:1, awaitingStart:true, versions:[], subtitles:[]
       });
       room.buffers.clear();

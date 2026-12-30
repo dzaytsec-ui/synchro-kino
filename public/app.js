@@ -688,7 +688,9 @@
       state.phase = 'reconnecting';
       state.awaitingGesture = false;
       cancelPreloadWarmup();
-      peers.reset();
+      state.trackKey=null;
+    pictures.select(null);
+    peers.reset();
       if (state.roomState?.peer) clearPlayer();
       hideTapOverlay();
       updateConnectionBadge();
@@ -1157,6 +1159,10 @@
 
   function applyServerState(action) {
     peers.sync(state.roomState, state.you?.id);
+    if(state.trackKey!==state.roomState?.videoUrl){
+      state.trackKey=state.roomState?.videoUrl;
+      rebuildSubtitleTracks();
+    }
     const peer = state.roomState?.peer;
     const mode = $('buffer-mode');
     mode.hidden = !peer || peer.host !== state.you?.id || !state.roomState.awaitingStart;
@@ -2403,7 +2409,7 @@
     const info = peers.prepare(file);
     if (!info) return;
     const videoTitle = els.uploadTitle.value.trim() || file.name.replace(/\.[^.]+$/, '');
-    if (sendControl({action:'load',provider:'peer',videoTitle,...info})) els.uploadTitle.value='';
+    if (sendControl({action:'load',provider:'peer',videoTitle,...info})) {els.uploadTitle.value='';return true;}
     else toast('Нет связи с комнатой', 'error');
   }
 
@@ -2465,7 +2471,13 @@
       ['subtitles', 'captions'].includes(track.kind) && !external.has(track));
   }
 
+  function bitmapTrack(id){
+    if(!id?.startsWith('bitmap:'))return false;
+    return state.roomState?.peer?.subs?.[Number(id.slice(7))]?.bitmap;
+  }
+  const pictures=createBitmapOverlay(els.video,()=>toast('Не удалось загрузить графические субтитры','error'));
   function applySubtitleModes() {
+    pictures.select(bitmapTrack(state.activeSubtitleId)?peers.subtitle(Number(state.activeSubtitleId.slice(7))):null);
     embeddedSubtitleTracks().forEach((track, index) => {
       const mode = state.activeSubtitleId === 'embedded:' + index ? 'showing' : 'disabled';
       if (track.mode !== mode) track.mode = mode;
@@ -2487,6 +2499,13 @@
 
     const roomSubtitles =
       state.roomState && Array.isArray(state.roomState.subtitles) ? state.roomState.subtitles : [];
+    if(state.trackKey && state.trackKey===state.roomState?.videoUrl && peers.hasSource()){
+      state.roomState.peer?.subs?.forEach((sub,i)=>{
+        if(sub.size&&!sub.bitmap)state.subtitleTracks.push(createSubtitleTrackInfo({
+          id:'local:'+i,label:(i+1)+'. '+sub.label,url:peers.subtitle(i),hint:'Из файла ведущего'
+        },'archive'));
+      });
+    }
     for (const subtitle of roomSubtitles) {
       state.subtitleTracks.push(createSubtitleTrackInfo(subtitle, 'archive'));
     }
@@ -2507,7 +2526,7 @@
 
     if (
       state.activeSubtitleId &&
-      !state.subtitleTracks.some((info) => info.id === state.activeSubtitleId)
+      !bitmapTrack(state.activeSubtitleId) && !state.subtitleTracks.some((info) => info.id === state.activeSubtitleId)
     ) {
       state.activeSubtitleId = null;
     }
@@ -2522,6 +2541,7 @@
   function scheduleTextTrackSync() {
     clearTimeout(textTrackTimer);
     textTrackTimer = setTimeout(() => {
+      if(bitmapTrack(state.activeSubtitleId))return;
       const showing = Array.from(els.video.textTracks || []).filter(
         (track) => track.mode === 'showing',
       );
@@ -2549,7 +2569,7 @@
 
   function selectSubtitle(id) {
     state.activeSubtitleId =
-      id && (state.subtitleTracks.some(info => info.id === id) ||
+      id && (bitmapTrack(id) || state.subtitleTracks.some(info => info.id === id) ||
         embeddedSubtitleTracks().some((track, index) => id === 'embedded:' + index)) ? id : null;
     applySubtitleModes();
     renderTracksPanel();
@@ -2683,7 +2703,7 @@
       }
     }
 
-    if (hasVideo && roomState.versions.length === 0) {
+    if (hasVideo && roomState.versions.length === 0 && !roomState.peer?.audio?.length) {
       els.versionOptions.appendChild(
         makeElement(
           'p',
@@ -2693,7 +2713,15 @@
       );
     }
 
-    const embeddedAudio = getEmbeddedAudioTracks();
+    const prepared = state.activeVersionId==='primary' && roomState?.peer?.audio;
+    if(prepared?.length){
+      els.versionOptions.appendChild(makeElement('p','track-subhead','Озвучки из файла'));
+      prepared.forEach((label,i)=>els.versionOptions.appendChild(makeTrackOption({
+        name:'local-audio',value:String(i),label:(i+1)+'. '+label,hint:'AAC · стерео',
+        checked:i===peers.audioIndex(),onChange:value=>{peers.selectAudio(Number(value));renderTracksPanel();}
+      })));
+    }
+    const embeddedAudio = prepared?.length ? [] : getEmbeddedAudioTracks();
     if (hasVideo && embeddedAudio.length > 0) {
       els.versionOptions.appendChild(
         makeElement('p', 'track-subhead', 'Аудиодорожки внутри файла'),
@@ -2756,6 +2784,15 @@
       );
     }
 
+    const bitmapSubs=roomState?.peer?.subs || [];
+    bitmapSubs.forEach((sub,i)=>{
+      if(!sub.bitmap)return;
+      const id='bitmap:'+i;
+      els.subtitleOptions.appendChild(makeTrackOption({
+        name:'subtitle',value:id,label:(i+1)+'. '+sub.label,hint:'Графические субтитры',
+        checked:state.activeSubtitleId===id,onChange:selectSubtitle
+      }));
+    });
     const embeddedSubtitles = embeddedSubtitleTracks();
     embeddedSubtitles.forEach((track, index) => {
       const id = 'embedded:' + index;
@@ -2769,7 +2806,7 @@
       }));
     });
 
-    if (state.subtitleTracks.length === 0 && embeddedSubtitles.length === 0) {
+    if (state.subtitleTracks.length === 0 && embeddedSubtitles.length === 0 && !bitmapSubs.some(s=>s.bitmap)) {
       els.subtitleOptions.appendChild(
         makeElement(
           'p',
@@ -2928,6 +2965,8 @@
     cancelPreloadWarmup();
     state.bufferWarmup = false;
     state.bufferWarmupBlocked = false;
+    state.trackKey=null;
+    pictures.select(null);
     peers.reset();
     removeAllTrackElements();
     clearCustomSubtitles();
@@ -3657,6 +3696,49 @@
       if (state.roomState?.peer?.host === state.you?.id) {
         sendControl({action:'stopPeer',videoUrl:state.roomState.videoUrl});
       }
+    });
+    $('prepare-local').addEventListener('click',async()=>{
+      const button=$('prepare-local'), status=$('prepare-status');
+      const base='http://127.0.0.1:39761/';
+      const post={method:'POST',headers:{'X-Cinecove':'1'}};
+      const room=state.roomCode;
+      button.disabled=true;
+      status.textContent='Выберите фильм в окне Windows…';
+      const controller=new AbortController();
+      const cancel=()=>controller.abort();
+      window.addEventListener('pagehide',cancel,{once:true});
+      try{
+        const res=await fetch(base+'choose',{...post,signal:controller.signal});
+        if(!res.ok)throw Error();
+        const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let pending='',file;
+        while(true){
+          const {done,value}=await reader.read();
+          if(done)break;
+          const lines=(pending+value).split('\n');
+          pending=lines.pop();
+          for(const line of lines){
+            const data=JSON.parse(line);
+            if(data.error){status.textContent='Не удалось подготовить файл. Проверьте формат и свободное место на E:.';return;}
+            if(data.processing)status.textContent='Анализируем дорожки…';
+            if(data.percent!=null)status.textContent='Готовим звук и субтитры на ПК · '+data.percent+'%';
+            if(data.token)file=data;
+          }
+        }
+        if(!file){status.textContent='Выбор отменён';return;}
+        const suffix='?token='+file.token;
+        file.release=()=>fetch(base+'release'+suffix,post).catch(()=>{});
+        file.read=async(part,pos,n,a)=>{
+          const response=await fetch(base+'block'+suffix+'&part='+part+'&pos='+pos+'&n='+n+'&a='+a);
+          if(!response.ok)throw Error();
+          return response.arrayBuffer();
+        };
+        file.name=file.name.replace(/\.[^.]+$/,'')+'.mp4';
+        if(room!==state.roomCode||!shareLocalFile(file)){file.release();status.textContent='Повторите выбор файла в комнате';return;}
+        status.textContent='Озвучек: '+file.audio.length+' · Субтитров: '+file.subs.length+
+          (file.skipped.length?' · Не поддерживаются: '+file.skipped.join(', '):'');
+      }catch{status.textContent='Запустите Cinecove с ярлыка на ПК и разрешите доступ к локальной сети.';}
+      finally{button.disabled=false;window.removeEventListener('pagehide',cancel);}
     });
     els.uploadFile.addEventListener('change', () => {
       const file =

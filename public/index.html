@@ -14,8 +14,9 @@
     <link rel="stylesheet" href="/styles.css?v=14">
     <link rel="stylesheet" href="/liquid-glass.css?v=24">
     <script src="/waves.js?v=4" defer></script>
-    <script src="/peer.js?v=5" defer></script>
-    <script src="/app.js?v=32" defer></script>
+    <script src="/pictures.js?v=1" defer></script>
+    <script src="/peer.js?v=6" defer></script>
+    <script src="/app.js?v=33" defer></script>
     <style id="cue-style"></style>
   </head>
   <body>
@@ -457,8 +458,10 @@
                   autocomplete="off"
                 >
               </label>
-              <label class="btn btn--primary btn--small upload-file-btn">
-                Выбрать файл для трансляции
+              <button id="prepare-local" type="button" class="btn btn--primary btn--small">Выбрать файл · звук и HDR</button>
+              <p id="prepare-status" class="hint" role="status">Через помощник Cinecove на ПК ведущего. Потребуется временное место на диске.</p>
+              <label class="btn btn--ghost btn--small upload-file-btn">
+                Передать без обработки
                 <input
                   id="upload-file"
                   class="sr-only"
