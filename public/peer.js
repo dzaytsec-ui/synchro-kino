@@ -1,9 +1,9 @@
 // One ordered WebRTC data channel per viewer. Only signalling crosses the room socket.
-function createFileStream(send, notify) {
+function createFileStream(send, notify, reload) {
   const links = new Map();
   let active, pending, serial = 0;
   const worker = navigator.serviceWorker;
-  const fail = () => notify('Нет прямого соединения. Проверьте сеть и перезайдите в комнату.');
+  const fail = () => notify('Прямое соединение не установлено. Попробуйте другую сеть или отключите VPN.');
   // Count useful file bytes, excluding signalling and packet headers.
   function metrics() {
     if (!active) return null;
@@ -32,6 +32,7 @@ function createFileStream(send, notify) {
   }
   function reset() {
     for (const id of links.keys()) close(id);
+    clearTimeout(active?.retry);
     if (active?.file) URL.revokeObjectURL(active.src);
     active = null;
   }
@@ -72,33 +73,64 @@ function createFileStream(send, notify) {
         const link = connect(session.host);
         attach(link,link.pc.createDataChannel('file'));
         await link.pc.setLocalDescription(await link.pc.createOffer());
-        link.send({description:link.pc.localDescription});
+        link.describe();
       }
     }
     return session.src;
   }
   function connect(id) {
     const session = active;
-    const pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-    const link = {pc,id,session,requests:new Map(),ice:[],send:signal=>{
+    const pc = new RTCPeerConnection({iceServers:[
+      {urls:'stun:stun.l.google.com:19302'}, {urls:'stun:stun.cloudflare.com:3478'}
+    ]});
+    const link = {pc,id,session,outgoing:[],requests:new Map(),ice:[],send:signal=>{
       if (links.get(id)===link) send({type:'signal',to:id,videoUrl:session.key,signal});
     }};
     links.set(id,link);
-    link.timer = setTimeout(()=>lost(link),25000);
-    pc.onicecandidate = e => { if(e.candidate) link.send({candidate:e.candidate}); };
+    link.timer = setTimeout(()=>lost(link),14000);
+    // Do not deliver a candidate before its matching offer/answer.
+    link.describe = () => {
+      link.send({description:pc.localDescription});
+      for (const candidate of link.outgoing) link.send({candidate});
+      link.outgoing = null;
+    };
+    pc.onicecandidate = ({candidate}) => {
+      if (!candidate) return;
+      if (link.outgoing) link.outgoing.push(candidate);
+      else link.send({candidate});
+    };
     pc.onconnectionstatechange = ()=>{if(pc.connectionState==='failed') lost(link);};
     pc.ondatachannel = e => attach(link,e.channel);
     return link;
   }
   function lost(link) {
     if (links.get(link.id)!==link) return;
-    if (!link.session.file) link.session.failed = true;
+    const session = link.session;
     close(link.id);
-    fail();
+    if (session.file) return;
+    if (!session.retried) {
+      session.retried = true;
+      session.retry = setTimeout(retry,800);
+    } else {
+      session.failed = true;
+      fail();
+    }
+  }
+  function retry() {
+    if (!active || active.file) return;
+    clearTimeout(active.retry);
+    close(active.host);
+    active.failed = false;
+    active.src = '/peer-media/'+crypto.randomUUID();
+    reload();
   }
   async function receive({from,videoUrl,signal}) {
     if (!active || active.key!==videoUrl || !signal) return;
     let link = links.get(from);
+    if (!active.file && signal.retry && from === active.host) {
+      active.retried = false;
+      return retry();
+    }
     if (active.file && signal.description?.type==='offer') {
       close(from);
       link = connect(from);
@@ -114,10 +146,10 @@ function createFileStream(send, notify) {
         for (const c of link.ice.splice(0)) await pc.addIceCandidate(c);
         if (active?.file) {
           await pc.setLocalDescription(await pc.createAnswer());
-          link.send({description:pc.localDescription});
+          link.describe();
         }
       }
-    } catch { lost(link); }
+    } catch { if (!signal.candidate) lost(link); }
   }
   function attach(link,channel) {
     if (link.channel) return channel.close();
@@ -127,6 +159,7 @@ function createFileStream(send, notify) {
     channel.onclose=()=>lost(link);
     channel.onerror=()=>lost(link);
     channel.onopen=()=>{
+      link.session.retried = false;
       clearTimeout(link.timer);
       for (const req of link.requests.values()) channel.send(req.json);
     };
@@ -191,6 +224,6 @@ function createFileStream(send, notify) {
     link.requests.set(id,{json,pos:0,bytes:new Uint8Array(length),finish});
     if(link.channel.readyState==='open') link.channel.send(json);
   });
-  return {prepare,sync,source,receive,metrics,reset:()=>{reset();pending=null;},
+  return {prepare,sync,source,receive,metrics,retry,reset:()=>{reset();pending=null;},
     members(users){for(const id of links.keys()) if(!users.some(u=>u.id===id)) close(id);}};
 }

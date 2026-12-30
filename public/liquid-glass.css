@@ -321,3 +321,14 @@ body :is(.btn--primary,#choose-video):hover:not(:disabled,:active) {
   content:""; flex-basis:100%; height:3px; border-radius:3px;
   background:linear-gradient(to right,var(--signal) var(--reserve),#ffffff33 var(--reserve));
 }
+.viewer-row .peer-retry { width:100%; min-height:36px; }
+@media (max-width:640px) {
+  .preload-overlay { padding:5px; }
+  .preload-card { padding:9px 12px; }
+  .preload-card .eyebrow,.preload-card .hint { display:none; }
+  .preload-card h3 { font-size:1rem; margin:0 0 4px; }
+  .preload-card__status { margin:3px 0; font-size:.75rem; }
+  .preload-users { gap:4px; margin:5px 0; }
+  .preload-user { gap:3px 6px; }
+  .toast { width:calc(100% - 24px); bottom:12px; }
+}

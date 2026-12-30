@@ -1,7 +1,13 @@
 (() => {
   'use strict';
 
-  const peers = createFileStream(sendRaw, message => toast(message, 'error'));
+  const peers = createFileStream(sendRaw, message => toast(message, 'error'), () => {
+    if (!state.roomState?.peer) return;
+    cancelPreloadWarmup();
+    state.loadedUrl = null;
+    applyServerState('load');
+    reportViewerStatus(true);
+  });
   const NAME_KEY = 'synchro-kino:name';
   const SUBTITLE_STYLE_KEY = 'synchro-kino:subtitle-style';
   const ROOM_CODE_RE = /^[A-Z0-9]{4,8}$/;
@@ -993,6 +999,7 @@
 
   function onViewerStates(message) {
     state.viewerStates = normalizeViewerStates(message.states);
+    if (state.roomState?.peer && state.roomState.awaitingStart) updatePreloadOverlay();
     updateAvatarBadges();
     renderViewers();
   }
@@ -2159,7 +2166,8 @@
       const stats = preloadStats(room);
       diagnostics.ahead = video.readyState >= 1 ? Math.round(stats.ahead * 10) / 10 : null;
       diagnostics.ready = stats.ready;
-      diagnostics.mediaError = Boolean(video.error || state.peerSourceError);
+      diagnostics.mediaError = Boolean(state.peerSourceError ||
+        (video.error && ['connected','hosting'].includes(diagnostics.status)));
       if (state.activeVersionId !== 'primary') diagnostics.status = 'alternate';
     }
     const roundedPosition = Math.round(local.position * 10) / 10;
@@ -2356,6 +2364,10 @@
       els.preloadUsers.appendChild(item);
     }
 
+    const blocked = roomState.peer && users.filter(u=>state.viewerStates.get(u.id)?.diagnostics?.status === 'failed');
+    if (blocked?.length) {
+      els.preloadStatus.textContent = 'Нет связи: '+blocked.map(u=>u.name).join(', ')+'. Повторите подключение в разделе «Зрители».';
+    }
     if (roomState.peer?.resume) {
       els.preloadStartBtn.disabled = true;
       els.preloadStartBtn.textContent = 'Продолжим автоматически';
@@ -3035,7 +3047,14 @@
     const network = makeElement('span','peer-info');
     network.hidden = true;
     network.append(makeElement('span','peer-link'),makeElement('span','peer-rate'),makeElement('span','peer-buffer'));
-    row.append(avatar, person, time, kick, network);
+    const retry = makeElement('button','btn btn--ghost btn--small peer-retry','Повторить подключение');
+    retry.type = 'button';
+    retry.hidden = true;
+    retry.addEventListener('click',()=>{
+      if (user.id === state.you?.id) peers.retry();
+      else sendRaw({type:'signal',to:user.id,videoUrl:state.roomState.videoUrl,signal:{retry:true}});
+    });
+    row.append(avatar, person, time, kick, network, retry);
     return row;
   }
 
@@ -3044,6 +3063,8 @@
   function renderConnection(row, user, status) {
     const peer = state.roomState?.peer;
     const panel = row.querySelector('.peer-info');
+    const retry = row.querySelector('.peer-retry');
+    retry.hidden = true;
     panel.hidden = !peer;
     row.classList.toggle('has-peer',Boolean(peer));
     if (!peer) return;
@@ -3052,9 +3073,11 @@
     const host = user.id === peer.host;
     let mode = stale ? 'stale' : data?.status || (host ? 'hosting' : 'connecting');
     if (!stale && data?.mediaError && !['failed','disconnected'].includes(mode)) mode = 'error';
+    retry.hidden = host || !['failed','disconnected'].includes(mode) ||
+      ![user.id,peer.host].includes(state.you?.id);
     const labels = {
       hosting:'Ведущий', connected:'Напрямую', connecting:'Соединяемся…',
-      failed:'Нет связи · перезайдите', disconnected:'Связь прервалась',
+      failed:'Нет прямой связи', disconnected:'Связь прервалась',
       stale:'Данные устарели', error:'Ошибка видео', alternate:'Другой источник'
     };
     const measuring = data && ['hosting','connected'].includes(mode);
@@ -3803,7 +3826,8 @@
       if (!state.loadedUrl) return;
       showBuffering(false);
       if (state.roomState?.peer && state.loadedUrl === state.roomState.videoUrl) {
-        toast('Не удалось воспроизвести трансляцию. Проверьте соединение и формат файла.', 'error');
+        const mode = peers.metrics()?.status;
+        if (mode === 'connected' || mode === 'hosting') toast('Плеер не открыл видео. Проверьте кодек и контейнер, попробуйте MP4 с H.264.', 'error');
         return;
       }
       const isDerivedAudio = /\/api\/media-audio\//.test(state.loadedUrl);
