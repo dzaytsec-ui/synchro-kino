@@ -415,6 +415,8 @@ async function serveStatic(req, res, rawPathname) {
   const contentType = MIME_TYPES[extension] || 'application/octet-stream';
   const cacheControl =
     pathname === '/peer-worker.js' ? 'no-cache' :
+    pathname === '/assets/tide-lite-v1.mp4' || pathname === '/assets/tide-start.webp'
+      ? 'public, max-age=31536000, immutable' :
     extension === '.css' || extension === '.js'
       ? 'public, max-age=31536000, immutable'
       : extension === '.svg'
@@ -452,7 +454,7 @@ async function serveStatic(req, res, rawPathname) {
     Vary: 'Accept-Encoding',
     ETag: etag,
   };
-  const encoding = chooseEncoding(req);
+  const encoding = ['.mp4','.webm','.webp','.png'].includes(extension) ? null : chooseEncoding(req);
   if (encoding) {
     body = compressBuffer(body, encoding);
     headers['Content-Encoding'] = encoding;
@@ -1079,7 +1081,18 @@ async function handleHttp(req, res) {
 
   const rawPathname = url.pathname;
 
+  if (rawPathname === '/api/home-share' && server.homeShare) {
+    if (req.headers.host !== '127.0.0.1:39763' || req.headers.origin !== 'http://127.0.0.1:39763' ||
+        req.method !== 'POST' || req.headers['x-cinecove'] !== '1') return sendJson(res,403,{});
+    try { return sendJson(res,200,{origin:await server.homeShare()}); }
+    catch { return sendJson(res,503,{}); }
+  }
+
   if (rawPathname === '/api/upload') {
+    if (process.env.CINECOVE_HOME === '1' || process.env.RENDER === 'true') {
+      res.writeHead(403);
+      return res.end();
+    }
     if (req.method !== 'POST') {
       res.writeHead(405, { Allow: 'POST', 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Метод не поддерживается');
@@ -1412,7 +1425,12 @@ function handleViewerState(ws, msg) {
     position: Math.round(position * 10) / 10,
     updatedAt: now,
   });
-  broadcastViewerStates(room);
+  if (!room.viewerTimer) {
+    room.viewerTimer = setTimeout(() => {
+      room.viewerTimer = null;
+      broadcastViewerStates(room);
+    }, 500);
+  }
 }
 
 function handleJoin(ws, msg) {
@@ -1858,6 +1876,7 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({
   server,
   path: '/ws',
+  perMessageDeflate: { zlibDeflateOptions: { level: 3 }, serverMaxWindowBits: 12 },
   maxPayload: 24 * 1024,
 });
 

@@ -3406,7 +3406,19 @@
 
   async function copyInviteLink() {
     if (!state.roomCode) return;
-    const inviteUrl = `${location.origin}${location.pathname}?room=${encodeURIComponent(state.roomCode)}`;
+    let inviteOrigin = location.origin;
+    if (inviteOrigin === 'http://127.0.0.1:39763') {
+      if (!window.cinecoveShared && !confirm('Включить временную публичную ссылку через localhost.run для друзей? Сайт будет доступен до закрытия сервера.')) return;
+      try {
+        const response = await fetch('/api/home-share',{method:'POST',headers:{'X-Cinecove':'1'}});
+        if (!response.ok) throw Error();
+        inviteOrigin = (await response.json()).origin;
+        window.cinecoveShared = true;
+      } catch {
+        return toast('Не удалось создать внешнюю ссылку. Попробуйте ещё раз.', 'error');
+      }
+    }
+    const inviteUrl = `${inviteOrigin}${location.pathname}?room=${encodeURIComponent(state.roomCode)}`;
 
     let copied = false;
     try {
@@ -3439,7 +3451,7 @@
       return;
     }
 
-    const host = location.hostname;
+    const host = new URL(inviteUrl).hostname;
     const isLocal =
       host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local');
     toast(

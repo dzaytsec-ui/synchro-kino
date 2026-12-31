@@ -14,7 +14,7 @@ body { background:var(--bg); }
   inset:0;
   overflow:hidden;
   pointer-events:none;
-  background:#b74208 url('/assets/orange-pearl.png') center / cover;
+  background:#b74208 url('/assets/tide-start.webp') center / cover;
 }
 .tide video,.tide::after {
   position:absolute;
