@@ -76,7 +76,6 @@ option { background:#101933; }
 .topbar { padding:12px 18px; margin-bottom:18px; }
 .room__grid { grid-template-columns:minmax(0,1fr) clamp(340px,26vw,400px); gap:18px; }
 .video-stage { border-radius:26px; box-shadow:var(--depth); }
-.video-stage:fullscreen { border-radius:0; width:100%; height:100%; }
 .player-placeholder { isolation:isolate; overflow:hidden; }
 .player-placeholder__art { position:absolute; inset:0; z-index:-1; }
 .video-stage:has(.player-placeholder:not([hidden])), .player-placeholder {
@@ -246,7 +245,20 @@ body :is(.room,.room-entry) {
 body :is(.btn--primary,#choose-video,.avatar,.viewer-avatar,.chat-avatar) { text-shadow:none; }
 body .room :is(.hint,.player-placeholder__text,.field__label,.now-playing__state),
 body .room-entry :is(.field__label,.join-card__note) { color:#fff5ee; }
-body .video-stage:fullscreen { border:none; box-shadow:none; }
+body .video-stage:fullscreen {
+  width:100%;
+  height:100%;
+  border:0;
+  border-radius:0;
+  outline:0;
+  box-shadow:none;
+  background:#000;
+}
+.video-stage:fullscreen::backdrop { background:#000; }
+.video-stage:fullscreen::before,
+.video-stage:fullscreen::after { content:none; }
+.video-stage:fullscreen > video { object-fit:contain; }
+.video-stage:fullscreen.is-controls-idle { cursor:none; }
 body .brand--button { padding:4px 14px 4px 4px; }
 body .code-pill,.code-pill strong { color:white; }
 body :is(#choose-video,.glass-control,.viewer-kick,.upload-progress__cancel,.icon-btn) {

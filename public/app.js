@@ -1837,33 +1837,30 @@
     }
   }
 
+  function canHideVideoControls() {
+    const roomState = state.roomState;
+    const fullscreen = document.fullscreenElement === els.videoStage;
+    return Boolean(
+      state.joined &&
+      roomState?.videoUrl &&
+      roomState.provider !== 'vk' &&
+      !els.video.hidden &&
+      !els.videoControls.hidden &&
+      !state.scrubbing &&
+      !els.videoControls.querySelector(':focus-visible') &&
+      (fullscreen || (roomState.playing && !els.video.paused))
+    );
+  }
+
   function scheduleControlsIdle() {
     clearControlsIdleTimer();
-    const roomState = state.roomState;
-    if (
-      !state.joined ||
-      !roomState ||
-      !roomState.playing ||
-      roomState.provider === 'vk' ||
-      els.video.hidden ||
-      els.video.paused ||
-      state.scrubbing ||
-      els.videoStage.contains(document.activeElement)
-    ) {
+    if (!canHideVideoControls()) {
       els.videoStage.classList.remove('is-controls-idle');
       return;
     }
     state.controlsIdleTimer = setTimeout(() => {
       state.controlsIdleTimer = null;
-      if (
-        state.roomState &&
-        state.roomState.playing &&
-        !els.video.paused &&
-        !state.scrubbing &&
-        !els.videoStage.contains(document.activeElement)
-      ) {
-        els.videoStage.classList.add('is-controls-idle');
-      }
+      if (canHideVideoControls()) els.videoStage.classList.add('is-controls-idle');
     }, 2600);
   }
 
@@ -3486,18 +3483,21 @@
     els.videoStage.addEventListener('pointerdown', wakeVideoControls, { passive: true });
     els.videoStage.addEventListener('touchstart', wakeVideoControls, { passive: true });
     els.videoStage.addEventListener('focusin', wakeVideoControls);
+    els.videoControls.addEventListener('focusout', () => queueMicrotask(scheduleControlsIdle));
     els.videoStage.addEventListener('mouseleave', scheduleControlsIdle);
     els.video.addEventListener('play', wakeVideoControls);
     els.video.addEventListener('playing', wakeVideoControls);
     els.video.addEventListener('pause', () => {
-      els.videoStage.classList.remove('is-controls-idle');
-      clearControlsIdleTimer();
       syncNativeControls();
+      wakeVideoControls();
     });
     ['ended', 'seeked', 'volumechange', 'durationchange', 'loadedmetadata'].forEach((eventName) => {
       els.video.addEventListener(eventName, syncNativeControls);
     });
-    document.addEventListener('fullscreenchange', syncNativeControls);
+    document.addEventListener('fullscreenchange', () => {
+      syncNativeControls();
+      wakeVideoControls();
+    });
 
     els.vcProgress.addEventListener('pointerdown', () => {
       state.scrubbing = true;
