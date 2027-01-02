@@ -7,20 +7,14 @@ const path = require('node:path');
 const bin = 'E:/tools/ffmpeg/ffmpeg-9.1-essentials_build/bin/';
 const root = 'E:/Cinecove-cache';
 const jobs = new Map();
-const origin = 'https://synchro-kino.onrender.com';
-const picker = [
-  'Add-Type -AssemblyName System.Windows.Forms',
-  '$d=New-Object Windows.Forms.OpenFileDialog',
-  '$d.Title="Cinecove - Share video with room"',
-  '$d.Filter="Video|*.mkv;*.mp4;*.mov;*.m4v;*.webm"',
-  '$w=New-Object Windows.Forms.Form','$w.TopMost=$true','$w.Text="Cinecove"','$w.Show()',
-  'if($d.ShowDialog($w) -eq "OK"){[Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.FileName)))}'
-].join(';');
+const origin = process.env.CINECOVE_ORIGIN || 'https://synchro-kino.onrender.com';
+const picker = Buffer.from(fs.readFileSync(path.join(__dirname, 'picker.ps1'), 'utf8'), 'utf16le').toString('base64');
 function dispose(token){
   const job=jobs.get(token);
   if(!job)return;
   jobs.delete(token);
   if(job.child&&!job.done)job.child.kill();
+  job.bitmapChild?.kill();
   fs.rm(job.dir,{recursive:true,force:true,maxRetries:4},()=>{});
 }
 // Keep byte offsets stable when exposing just one sound track to Chromium.
@@ -125,7 +119,7 @@ const server=http.createServer(async(req,res)=>{
       const send=data=>res.write(JSON.stringify(data)+'\n');
       send({picker:true});
       try{
-        const {stdout}=await run('powershell.exe',['-NoProfile','-STA','-Command',picker],{windowsHide:true,signal:ctrl.signal});
+        const {stdout}=await run('powershell.exe',['-NoProfile','-STA','-EncodedCommand',picker],{windowsHide:true,signal:ctrl.signal});
         if(stdout)send({processing:true});
         if(stdout)send(await prepare(Buffer.from(stdout,'base64').toString(),percent=>send({percent}),ctrl.signal));
       }catch{send({error:true});}finally{busy=false;res.end();}

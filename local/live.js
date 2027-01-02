@@ -70,13 +70,33 @@ async function block(job,url,res){
       let size=0;
       if(item.file)try{size=fs.statSync(item.file).size;}catch{}
       data.fill(32);
-      data.write(JSON.stringify({size,num:item.num,done:job.done,error:job.error}));
+      const bitmap=part>job.textCount;
+      data.write(JSON.stringify({size,num:item.num,done:job.done,error:bitmap?job.bitmapError:job.error}));
     }else{
       handle=await fs.promises.open(item.file);
       if((await handle.read(data,0,n,pos)).bytesRead!==n)throw Error('Short read');
     }
     res.end(data);
   }catch{res.writeHead(404);res.end();}finally{await handle?.close();}
+}
+// Subtitle rendering must never hold up the video and audio muxer.
+function renderBitmaps(job,bin,source,bitmap,duration){
+  if(!bitmap.length)return;
+  const args=['-nostdin','-y','-v','error',...source];
+  bitmap.forEach((track,i)=>{
+    // FFmpeg creates heartbeat frames 1 microsecond before each unrelated
+    // packet. Matroska cues on a millisecond clock land on exact milliseconds.
+    const filter=track.time_base==='1/1000'
+      ? "settb=1/1000000,select='eq(mod(pts,1000),0)*lte(t,"+duration+")'"
+      : "select='lte(t,"+duration+")*if(isnan(prev_selected_t),1,gte(t-prev_selected_t,0.05))'";
+    args.push('-filter_complex','[0:'+track.index+']'+filter+",scale='min(iw,1920)':-2,format=rgba[p"+i+']',
+      '-map','[p'+i+']','-fps_mode','passthrough','-enc_time_base','1:1000','-frame_pts','1',
+      '-compression_level','5','-threads','1','-atomic_writing','1',job.dir+'/sub'+i+'-%d.png');
+  });
+  const child=spawn(bin+'ffmpeg.exe',args,{windowsHide:true,stdio:'ignore'});
+  job.bitmapChild=child;
+  child.on('error',()=>{job.bitmapError=true;});
+  child.on('close',code=>{job.bitmapError=code!==0;job.bitmapChild=null;});
 }
 async function start({input,dir,bin,source,video,audio,text,bitmap,format,sub,label,jobs,signal}){
   const args=['-nostdin','-y','-v','error',...source,'-map','0:'+video.index,'-c:v','copy'];
@@ -85,9 +105,6 @@ async function start({input,dir,bin,source,video,audio,text,bitmap,format,sub,la
   args.push('-c:a','aac','-ac','2','-b:a','224k','-f','dash','-seg_duration','2',
     '-use_template','1','-use_timeline','1',dir+'/stream.mpd');
   text.forEach((t,i)=>args.push('-map','0:'+t.index,'-c:s','webvtt','-flush_packets','1',dir+'/'+i+'.vtt'));
-  bitmap.forEach((t,i)=>args.push('-filter_complex','[0:'+t.index+']format=rgba[p'+i+']',
-    '-map','[p'+i+']','-fps_mode','passthrough','-enc_time_base','1:1000','-frame_pts','1',
-    '-compression_level','2','-threads','1','-atomic_writing','1',dir+'/sub'+i+'-%d.png'));
   const child=spawn(bin+'ffmpeg.exe',args,{windowsHide:true,stdio:'ignore'});
   const selected=[...text,...bitmap];
   const job={dir,child,live:true,last:Date.now(),audioCount:audio.length,textCount:text.length,subCount:selected.length};
@@ -100,6 +117,7 @@ async function start({input,dir,bin,source,video,audio,text,bitmap,format,sub,la
       await new Promise(resolve=>setTimeout(resolve,80));
     }
     const token=randomUUID();
+    renderBitmaps(job,bin,source,bitmap,Number(format.duration));
     jobs.set(token,job);
     return {token,name:path.basename(input),size:fs.statSync(input).size,
       live:{duration:Number(format.duration),codec:video.codec_name==='hevc'?

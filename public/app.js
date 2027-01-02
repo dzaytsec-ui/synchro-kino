@@ -1172,7 +1172,9 @@
       : 'Пауза ниже 10 с, продолжение при 15 с. Если загрузка застыла, ведущий может выбрать малый буфер.';
     els.preloadOverlay.querySelector('.hint').textContent = peer?.small
       ? 'Малый буфер. Для старта нужно по 5 секунд у каждого зрителя.'
-      : 'Для старта нужно по 15 секунд у каждого зрителя или весь остаток видео.';
+      : peer?.live
+        ? 'Обычно ждём 15 секунд. При нехватке памяти плеер снижает запас до 5 секунд.'
+        : 'Для старта нужно по 15 секунд у каждого зрителя или весь остаток видео.';
     $('peer-stop').hidden = !state.roomState?.peer || state.roomState.peer.host !== state.you?.id;
     const roomState = state.roomState;
     const video = els.video;
@@ -2098,7 +2100,7 @@
     const video = els.video;
     const hasDuration = Number.isFinite(video.duration) && video.duration > 0;
     const startPosition = clampToDuration(expectedPosition(roomState), video.duration);
-    const goal = roomState.peer?.small ? 5 : PRELOAD_SECONDS;
+    const goal = roomState.peer?.small || (roomState.peer?.live && peers.bufferLimited()) ? 5 : PRELOAD_SECONDS;
     const target = hasDuration ? Math.min(goal, Math.max(0.1,video.duration-startPosition)) : goal;
     const local = roomState.peer && roomState.peer.host === state.you?.id && state.activeVersionId === 'primary';
     const ahead = local && !roomState.peer.live && video.readyState >= 2 ? target : bufferedAhead(video, startPosition);

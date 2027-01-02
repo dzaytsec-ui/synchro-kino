@@ -43,7 +43,8 @@ function createSegmentPlayer(video,session,read,progress,subtitle,notify){
     return new Promise((resolve,reject)=>{
       function finish(e){
         for(const name of ['updateend','error','abort'])buffer.removeEventListener(name,finish);
-        if(e.type==='updateend')resolve();else reject(Error('Decode'));
+        if(e.type==='updateend')resolve();
+        else reject(e.type ? Error('Decode') : e);
       }
       for(const name of ['updateend','error','abort'])buffer.addEventListener(name,finish);
       try{run();}catch(e){finish(e);}
@@ -57,6 +58,30 @@ function createSegmentPlayer(video,session,read,progress,subtitle,notify){
     return 0;
   }
   const finished=new Set();
+  let limited=false;
+  async function append(buffer,bytes,valid,isAudio){
+    // Keep this fragment in memory during backpressure. Re-fetching it can
+    // waste tens of MB per retry on a high-bitrate remux.
+    while(valid()){
+      try{
+        await change(buffer,()=>buffer.appendBuffer(bytes));
+        if(!isAudio && limited && ahead(buffer,video.currentTime)>=15)limited=false;
+        return;
+      }catch(error){
+        if(error.name!=='QuotaExceededError')throw error;
+      }
+      const time=video.currentTime;
+      if(time>4 && buffer.buffered.length && buffer.buffered.start(0)<time-4){
+        await change(buffer,()=>buffer.remove(0,time-3));
+        continue;
+      }
+      if(!isAudio && !limited){
+        limited=true;
+        progress();
+      }
+      await wait(350);
+    }
+  }
   async function feed(buffer,isAudio){
     let version=-1,next=0,seek=false,ended=false;
     const onSeek=()=>{if(!stopped&&!ahead(buffer,video.currentTime))seek=true;};
@@ -70,8 +95,8 @@ function createSegmentPlayer(video,session,read,progress,subtitle,notify){
           next=0;ended=false;
         }
         const a=isAudio?session.audioIndex+1:0;
-        const valid=()=>!stopped&&(!isAudio||version===generation);
         if(next!==0&&seek){finished.delete(buffer);seek=false;next=-1;ended=false;}
+        const valid=()=>!stopped && (next===0 || !seek) && (!isAudio||version===generation);
         const now=video.currentTime;
         if(ended||ahead(buffer,now)>32){await wait(250);continue;}
         if(now>20&&buffer.buffered.length&&buffer.buffered.start(0)<now-18){
@@ -92,14 +117,8 @@ function createSegmentPlayer(video,session,read,progress,subtitle,notify){
         }
         const bytes=await download(a,info,0,valid);
         if(!valid())continue;
-        try{await change(buffer,()=>buffer.appendBuffer(bytes));}
-        catch(e){
-          if(e.name!=='QuotaExceededError')throw e;
-          if(now>5&&buffer.buffered.length&&buffer.buffered.start(0)<now-5)
-            await change(buffer,()=>buffer.remove(0,now-4));
-          else await wait(450);
-          continue;
-        }
+        await append(buffer,bytes,valid,isAudio);
+        if(!valid())continue;
         next=next===0?-1:info.num+1;
         progress();
       }
@@ -146,5 +165,5 @@ function createSegmentPlayer(video,session,read,progress,subtitle,notify){
       subtitles().catch(()=>{if(!stopped)notify('Не удалось получить субтитры');});
     }catch(e){fail(e);}
   },{once:true});
-  return {url,stop,switchAudio(){generation++;}};
+  return {url,stop,bufferLimited:()=>limited,switchAudio(){generation++;}};
 }

@@ -285,6 +285,7 @@ function createFileStream(send, notify, reload) {
     if(link.channel.readyState==='open') link.channel.send(json);
   });
   return {prepare,sync,source,
+    bufferLimited:()=>Boolean(active?.player?.bufferLimited()),
     hasSource:()=>Boolean(active),
     subtitle:i=>active?.live?null:active?active.base+'/'+i:null,
     audioIndex:()=>active?.audioIndex||0,
