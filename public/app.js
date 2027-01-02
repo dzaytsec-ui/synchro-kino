@@ -3715,6 +3715,10 @@
     });
     $('prepare-local').addEventListener('click',async()=>{
       const button=$('prepare-local'), status=$('prepare-status');
+      const quality=$('stream-quality');
+      const preset=quality.value;
+      const title=quality.selectedOptions[0].textContent;
+      quality.disabled=true;
       const base='http://127.0.0.1:39761/';
       const post={method:'POST',headers:{'X-Cinecove':'1'}};
       const room=state.roomCode;
@@ -3724,7 +3728,7 @@
       const cancel=()=>controller.abort();
       window.addEventListener('pagehide',cancel,{once:true});
       try{
-        const res=await fetch(base+'choose',{...post,signal:controller.signal});
+        const res=await fetch(base+'choose?quality='+encodeURIComponent(preset),{...post,signal:controller.signal});
         if(!res.ok)throw Error();
         const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
         let pending='',file;
@@ -3735,6 +3739,7 @@
           pending=lines.pop();
           for(const line of lines){
             const data=JSON.parse(line);
+            if(data.error && preset!=='original'){status.textContent='Не удалось запустить NVENC. Проверьте драйвер NVIDIA и место на диске или выберите «Оригинал».';return;}
             if(data.error){status.textContent='Не удалось подготовить файл. Проверьте формат и свободное место на E:.';return;}
             if(data.processing)status.textContent='Анализируем дорожки…';
             if(data.percent!=null)status.textContent='Готовим звук и субтитры на ПК · '+data.percent+'%';
@@ -3748,6 +3753,11 @@
           fetch(base+'release'+suffix,{...post,keepalive:true}).catch(()=>{});
         };
         window.addEventListener('pagehide',file.release,{once:true});
+        if(preset!=='original' && file.quality!==preset){
+          file.release();
+          status.textContent='Перезапустите обработчик Cinecove через ярлык для подключения NVENC.';
+          return;
+        }
         file.read=async(part,pos,n,a,num=0,ms=0,meta=0)=>{
           const response=await fetch(base+'block'+suffix+'&part='+part+'&pos='+pos+'&n='+n+'&a='+a+'&num='+num+'&ms='+ms+'&meta='+meta);
           if(!response.ok)throw Error();
@@ -3755,10 +3765,10 @@
         };
         file.name=file.name.replace(/\.[^.]+$/,'')+'.mp4';
         if(room!==state.roomCode||!shareLocalFile(file)){file.release();status.textContent='Повторите выбор файла в комнате';return;}
-        status.textContent=(file.live?'Обработка на лету · ':'')+'Озвучек: '+file.audio.length+' · Субтитров: '+file.subs.length+
+        status.textContent=title+(file.transfer==='smpte2084'?' · HDR':'')+' · '+'Озвучек: '+file.audio.length+' · Субтитров: '+file.subs.length+
           (file.skipped.length?' · Не поддерживаются: '+file.skipped.join(', '):'');
       }catch{status.textContent='Запустите Cinecove с ярлыка на ПК и разрешите доступ к локальной сети.';}
-      finally{button.disabled=false;window.removeEventListener('pagehide',cancel);}
+      finally{quality.disabled=false;button.disabled=false;window.removeEventListener('pagehide',cancel);}
     });
     els.uploadFile.addEventListener('change', () => {
       const file =

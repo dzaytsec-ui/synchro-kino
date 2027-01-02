@@ -50,7 +50,7 @@ function pack(dir,index,target){
   fs.writeFileSync(target,Buffer.concat([header,manifest]));
   for(const [,f] of frames){fs.appendFileSync(target,fs.readFileSync(f));fs.unlinkSync(f);}
 }
-async function prepare(input,progress,signal){
+async function prepare(input,progress,signal,quality="original"){
   const opts={windowsHide:true,signal,maxBuffer:8388608};
   const source=['-protocol_whitelist','file','-format_whitelist','matroska,webm,mov,mp4,m4a,3gp,3g2,mj2','-i',input];
   const {stdout}=await run(bin+'ffprobe.exe',['-v','error',...source,'-show_streams','-show_format','-of','json'],opts);
@@ -68,8 +68,9 @@ async function prepare(input,progress,signal){
   const files=[dir+'/video.mp4',...selected.map((_,i)=>dir+'/'+i+'.vtt')];
   try{
     if(['hevc','h264'].includes(video.codec_name)&&Number(format.duration)>0){
-      return await require('./live').start({input,dir,bin,source,video,audio,text,bitmap,format,sub,label,jobs,signal});
+      return await require('./live').start({quality,input,dir,bin,source,video,audio,text,bitmap,format,sub,label,jobs,signal});
     }
+    if(quality!=='original')throw Error('Unsupported source');
     const args=['-y','-nostdin','-v','error','-progress','pipe:1',...source,'-map','0:'+video.index,'-c:v','copy'];
     if(video.codec_name==='hevc')args.push('-tag:v','hvc1');
     for(const t of audio)args.push('-map','0:'+t.index);
@@ -121,7 +122,7 @@ const server=http.createServer(async(req,res)=>{
       try{
         const {stdout}=await run('powershell.exe',['-NoProfile','-STA','-EncodedCommand',picker],{windowsHide:true,signal:ctrl.signal});
         if(stdout)send({processing:true});
-        if(stdout)send(await prepare(Buffer.from(stdout,'base64').toString(),percent=>send({percent}),ctrl.signal));
+        if(stdout)send(await prepare(Buffer.from(stdout,'base64').toString(),percent=>send({percent}),ctrl.signal,url.searchParams.get("quality")||"original"));
       }catch{send({error:true});}finally{busy=false;res.end();}
       return;
     }

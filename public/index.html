@@ -12,12 +12,12 @@
     <title>Cinecove — смотреть кино вместе</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/styles.css?v=14">
-    <link rel="stylesheet" href="/liquid-glass.css?v=26">
+    <link rel="stylesheet" href="/liquid-glass.css?v=27">
     <script src="/waves.js?v=5" defer></script>
     <script src="/pictures.js?v=1" defer></script>
     <script src="/segments.js?v=2" defer></script>
     <script src="/peer.js?v=8" defer></script>
-    <script src="/app.js?v=37" defer></script>
+    <script src="/app.js?v=38" defer></script>
     <style id="cue-style"></style>
   </head>
   <body>
@@ -456,8 +456,17 @@
                   autocomplete="off"
                 >
               </label>
+              <label class="field" for="stream-quality">
+                <span class="field__label">Качество трансляции</span>
+                <select id="stream-quality">
+                  <option value="original">Оригинал · без сжатия видео</option>
+                  <option value="4k" selected>4K · 35 Мбит/с</option>
+                  <option value="1440">1440p · 20 Мбит/с</option>
+                  <option value="1080">Full HD · 10 Мбит/с</option>
+                </select>
+              </label>
               <button id="prepare-local" type="button" class="btn btn--primary btn--small">Выбрать файл · звук и HDR</button>
-              <p id="prepare-status" class="hint" role="status">HEVC и H.264 готовятся на лету. Для старта ждём 15 секунд в буфере у каждого. Понадобится место на диске ведущего.</p>
+              <p id="prepare-status" class="hint" role="status">Выбери качество перед открытием файла. NVENC сохраняет HDR10. Для смены качества выбери файл заново.</p>
               <label class="btn btn--ghost btn--small upload-file-btn">
                 Передать без обработки
                 <input
